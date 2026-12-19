@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Nodes.Screens.Shops;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Rewards;
@@ -528,14 +529,33 @@ internal static class MpM1AdviceMapper
             {
                 Reward? reward = act.Source.Object as Reward;
                 string label = DescribeReward(reward, act.Source.Index);
-                int? uiIdx = ClampScreenIndex(screen, act.Source.Index);
+                int? uiIdx;
+                bool requiresMap = false;
+                string? mapErr = null;
+                if (screen?.Screen is NRewardsScreen rwScreen && reward != null)
+                {
+                    // Match live NRewardButton by Reward reference instead of stale RewardsSet.Rewards index:
+                    // ClaimableRewards omits already-taken / declined buttons, so a stale index would overshoot
+                    // into ChooseReward's Proceed fallback and skip remaining rewards (e.g. free potions).
+                    uiIdx = SimScreenAdvice.FindRewardButtonIndex(rwScreen, reward);
+                    if (!uiIdx.HasValue)
+                    {
+                        requiresMap = true;
+                        mapErr = $"reward button '{label}' is not currently claimable";
+                    }
+                }
+                else
+                {
+                    uiIdx = ClampScreenIndex(screen, act.Source.Index);
+                }
                 return new MpM1ActionDescriptor
                 {
                     Kind = kind,
                     Verb = MpM1ActionVerb.ChooseOption,
                     Label = label,
                     ScreenIndex = uiIdx,
-                    RequiresScreenMapping = false,
+                    RequiresScreenMapping = requiresMap,
+                    MappingError = mapErr,
                 };
             }
 

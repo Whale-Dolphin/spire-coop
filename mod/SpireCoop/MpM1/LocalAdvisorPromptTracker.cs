@@ -294,6 +294,9 @@ internal sealed class LocalAdvisorPromptTracker : IPartnerDecisionState
 
     public bool IsPotionPendingDiscard(PotionModel potion) => _partnerResolver.IsPotionPendingDiscard(potion);
 
+    public bool IsRewardDeclined(int seat, Reward reward) =>
+        reward is CardReward && SimScreenAdvice.IsDeclinedCardReward(reward);
+
     public bool TryGetOpenedCardReward(ulong playerNetId, out CardReward? reward) =>
         MpSyncObserverPatches.TryGetOpenedCardReward(playerNetId, out reward);
 

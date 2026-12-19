@@ -650,6 +650,10 @@ public sealed class ClientDecisionBuilder
             {
                 continue;
             }
+            if (_state.IsRewardDeclined(seat, r))
+            {
+                continue;
+            }
             d.Add(
                 Verb.ChooseOption,
                 seat,
@@ -693,6 +697,71 @@ public sealed class ClientDecisionBuilder
             }
         }
         return false;
+    }
+
+    private static readonly Dictionary<Type, bool> s_modifiesGoldCache = new();
+
+    private static bool RelicModifiesGoldGained(RelicModel relic)
+    {
+        Type t = relic.GetType();
+        if (s_modifiesGoldCache.TryGetValue(t, out bool cached))
+        {
+            return cached;
+        }
+        System.Reflection.MethodInfo? m1 = t.GetMethod(nameof(AbstractModel.ModifyGoldGained));
+        System.Reflection.MethodInfo? m2 = t.GetMethod(nameof(AbstractModel.AfterGoldGained));
+        bool modifies = (m1 != null && m1.DeclaringType != typeof(AbstractModel) && m1.DeclaringType != typeof(RelicModel))
+            || (m2 != null && m2.DeclaringType != typeof(AbstractModel) && m2.DeclaringType != typeof(RelicModel));
+        s_modifiesGoldCache[t] = modifies;
+        return modifies;
+    }
+
+    /// <summary>
+    /// Exact mirror of SpireHost <c>RunDriver.DeferAutoGoldFor</c>: when a gold-modifying relic
+    /// (e.g. Bowler Hat) is also offered on the same reward screen, let the policy take the relic first.
+    /// </summary>
+    public static bool ShouldDeferAutoGold(Decision decision)
+    {
+        if (decision.Kind != DecisionKind.Reward)
+        {
+            return false;
+        }
+        List<LegalAction> actions = decision.Actions;
+        for (int i = 0; i < actions.Count; i++)
+        {
+            GameRef src = actions[i].Source;
+            if (src.Kind == RefKind.Reward
+                && src.Reward is RelicReward rr
+                && rr.Relic != null
+                && RelicModifiesGoldGained(rr.Relic))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Exact mirror of SpireHost <c>RunDriver.AutoGold</c>: during training, SpireHost automatically
+    /// claims <see cref="GoldReward"/> before querying the neural network, so <see cref="GoldReward"/>
+    /// is out-of-distribution for the policy. Returns the lowest-index <see cref="ActionFlags.AutoGold"/>
+    /// action when auto-claim applies, or -1 otherwise.
+    /// </summary>
+    public static int FindAutoGoldActionIndex(Decision decision)
+    {
+        if (decision.Kind != DecisionKind.Reward || ShouldDeferAutoGold(decision))
+        {
+            return -1;
+        }
+        List<LegalAction> actions = decision.Actions;
+        for (int i = 0; i < actions.Count; i++)
+        {
+            if ((actions[i].Flags & ActionFlags.AutoGold) != 0)
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     // =========================================================================
