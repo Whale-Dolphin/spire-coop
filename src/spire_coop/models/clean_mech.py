@@ -317,11 +317,11 @@ def _opt_id(vocab: Any, cat: str, name: str) -> int:
 # --------------------------------------------------------------------------- Pure Auto-Parsed Catalog/Localization Tables (ZERO Hardcoded Entity Name Lists)
 
 
-def parse_clean_card_mech(rec: Mapping[str, Any]) -> np.ndarray:
+def parse_clean_card_mech(rec: Mapping[str, Any], loc_text: str = "") -> np.ndarray:
     """Parse one catalog.json card record (level 0) into 32 generic mechanism channels.
-    Uses ONLY structured `tags`, `vars`, `star_cost`, `orb_evoke_type`, and BBCode-stripped text keywords."""
+    Uses ONLY structured `tags`, `vars`, `star_cost`, `orb_evoke_type`, and BBCode-stripped English text keywords."""
     vec = np.zeros(N_CLEAN_CARD_MECH, dtype=np.float32)
-    raw_txt = str(rec.get("text") or "")
+    raw_txt = str(loc_text or rec.get("text") or "")
     tl = strip_bbcode(raw_txt).lower()
     tags = {str(t) for t in (rec.get("tags") or ())}
     vns = set((rec.get("vars") or {}).keys()) if isinstance(rec.get("vars"), Mapping) else set()
@@ -498,8 +498,8 @@ def parse_clean_power_mech(rec: Mapping[str, Any] | None, loc_text: str = "") ->
     return vec, mit
 
 
-def parse_clean_relic_mech(rec: Mapping[str, Any]) -> tuple[np.ndarray, int]:
-    """Parse one catalog.json relic record strictly from BBCode-stripped, var-substituted `text` and `vars`.
+def parse_clean_relic_mech(rec: Mapping[str, Any], loc_text: str = "") -> tuple[np.ndarray, int]:
+    """Parse one catalog.json relic record strictly from BBCode-stripped, var-substituted English `text` and `vars`.
     Zero hardcoded relic names (N-P1-2 fixed: substitutes `{Cards}`, `{Turns}`, `{Combats}`, etc. first!)."""
     vec = np.zeros(N_RELIC_MECH, dtype=np.float32)
     raw_vars = rec.get("vars") or {}
@@ -511,7 +511,7 @@ def parse_clean_relic_mech(rec: Mapping[str, Any]) -> tuple[np.ndarray, int]:
             elif isinstance(v, (int, float)):
                 vs[k] = float(v)
 
-    rendered = render_template_vars(str(rec.get("text") or ""), vs)
+    rendered = render_template_vars(str(loc_text or rec.get("text") or ""), vs)
     tl = rendered.lower()
 
     if re.search(r"energy is now conserved|conserved between turns", tl):
@@ -700,12 +700,20 @@ class CleanGeneralMech(nn.Module):
         var_is_calc = np.zeros((self.n_var_rows,), dtype=np.float32)
 
         if catalog is not None and vocab is not None:
+            card_loc = loc.get("cards", {})
+            card_ents = vocab["card"].entries if "card" in vocab.categories else ()
             for idx, levels in catalog.entries.get("card", {}).items():
                 if 0 <= idx < self.n_card_rows and isinstance(levels, list) and levels and isinstance(levels[0], Mapping):
-                    c_tbl[idx] = parse_clean_card_mech(levels[0])
+                    nm = card_ents[idx] if idx < len(card_ents) else ""
+                    txt = card_loc.get(f"{nm}.description") or ""
+                    c_tbl[idx] = parse_clean_card_mech(levels[0], txt)
+            relic_loc = loc.get("relics", {})
+            relic_ents = vocab["relic"].entries if "relic" in vocab.categories else ()
             for idx, rec in catalog.entries.get("relic", {}).items():
                 if 0 <= idx < self.n_relic_rows and isinstance(rec, Mapping):
-                    v, th = parse_clean_relic_mech(rec)
+                    nm = relic_ents[idx] if idx < len(relic_ents) else ""
+                    txt = relic_loc.get(f"{nm}.description") or ""
+                    v, th = parse_clean_relic_mech(rec, txt)
                     r_tbl[idx] = v
                     r_thresh[idx] = th
             pt_loc = loc.get("potions", {})

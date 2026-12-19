@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
@@ -125,6 +126,74 @@ def write_vocab_seed_from_checkpoint(model_path: Path, vocab_dir: Path) -> Path 
     return seed_path
 
 
+def check_vocab_aligned_with_seed(vocab_dir: Path, seed_path: Path | None) -> tuple[bool, str]:
+    """Verify `vocab.json` + `catalog.json` exist, match each other, and preserve `vocab_seed.json` ID order."""
+    vocab_path = vocab_dir / "vocab.json"
+    catalog_path = vocab_dir / "catalog.json"
+    if not vocab_path.is_file() or not catalog_path.is_file():
+        return False, "missing"
+    try:
+        vocab_obj = json.loads(vocab_path.read_text(encoding="utf-8"))
+        catalog_obj = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return False, f"unreadable ({exc})"
+
+    vocab_cats = vocab_obj.get("categories")
+    if not isinstance(vocab_cats, dict):
+        return False, "vocab.json missing categories"
+
+    if seed_path is not None and seed_path.is_file():
+        try:
+            seed_obj = json.loads(seed_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            seed_obj = None
+        if isinstance(seed_obj, dict) and isinstance(seed_obj.get("categories"), dict):
+            for cat_name, sc in seed_obj["categories"].items():
+                seed_entries = sc.get("entries") if isinstance(sc, dict) else None
+                if not isinstance(seed_entries, list):
+                    continue
+                vc = vocab_cats.get(cat_name)
+                live_entries = vc.get("entries") if isinstance(vc, dict) else None
+                if not isinstance(live_entries, list) or len(live_entries) < len(seed_entries):
+                    return False, f"category '{cat_name}' missing or shorter than vocab_seed.json"
+                for idx, expected in enumerate(seed_entries):
+                    if live_entries[idx] != expected:
+                        return (
+                            False,
+                            f"category '{cat_name}' ID mismatch at index {idx} "
+                            f"(seed={expected!r} != vocab={live_entries[idx]!r})",
+                        )
+
+    cat_vhash = catalog_obj.get("vocab_hash")
+    if cat_vhash is not None:
+        raw_canonical = json.dumps(vocab_obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        live_vhash = int.from_bytes(hashlib.sha256(raw_canonical).digest()[:4], "little", signed=True)
+        if int(cat_vhash) != live_vhash:
+            return False, f"catalog.json vocab_hash ({cat_vhash}) != vocab.json hash ({live_vhash})"
+    return True, "ok"
+
+
+def wait_for_aligned_vocab(vocab_dir: Path, seed_path: Path | None, timeout_s: float = 10.0) -> tuple[bool, str]:
+    """Wait briefly when an already-running game can hot-re-export `vocab.json` after `vocab_seed.json` is written."""
+    ok, reason = check_vocab_aligned_with_seed(vocab_dir, seed_path)
+    if ok or reason == "missing" or timeout_s <= 0:
+        return ok, reason
+    print(
+        f"[SpireCoop] Existing vocab.json needs ID alignment ({reason}).\n"
+        f"[SpireCoop] Wrote vocab_seed.json; waiting up to {timeout_s:.0f}s for a running game on the main menu "
+        f"to auto-re-export aligned vocab.json...",
+        flush=True,
+    )
+    deadline = time.monotonic() + float(timeout_s)
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        ok, reason = check_vocab_aligned_with_seed(vocab_dir, seed_path)
+        if ok:
+            print("[SpireCoop] Aligned vocab.json & catalog.json detected!", flush=True)
+            return True, "ok"
+    return False, reason
+
+
 def _warn_if_nvidia_cpu_torch() -> None:
     """Print a helpful tip if an NVIDIA GPU is present but CPU-only PyTorch was installed."""
     try:
@@ -168,6 +237,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=19042)
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda", "mps", "mps-hybrid"))
     parser.add_argument("--sts2-sha256", default=None, help="Optional sts2.dll SHA-256 override")
+    parser.add_argument(
+        "--wait-vocab-s",
+        type=float,
+        default=10.0,
+        help="Seconds to wait for a running game to auto-re-export aligned vocab.json after writing vocab_seed.json",
+    )
     args = parser.parse_args(argv)
 
     # 1. Resolve & download/verify model weights first so we can drop vocab_seed.json immediately.
@@ -193,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
 
     vocab_dir = args.vocab_dir.expanduser()
     vocab_dir.mkdir(parents=True, exist_ok=True)
-    write_vocab_seed_from_checkpoint(model, vocab_dir)
+    seed_path = write_vocab_seed_from_checkpoint(model, vocab_dir)
 
     # 2. Auto-extract fair-localization-eng.json from the user's installed SlayTheSpire2.pck
     from spire_coop.mod_bridge.pck_localization import ensure_fair_localization
@@ -213,13 +288,20 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"[SpireCoop] WARNING: Localization extraction skipped ({exc})", flush=True)
 
-    # 3. Verify vocab.json & catalog.json exist (auto-exported by SpireCoop.dll on first game launch)
-    if not all((vocab_dir / name).is_file() for name in ("vocab.json", "catalog.json")):
+    # 3. Verify vocab.json & catalog.json exist and are aligned with vocab_seed.json
+    vocab_ok, vocab_reason = wait_for_aligned_vocab(vocab_dir, seed_path, timeout_s=args.wait_vocab_s)
+    if not vocab_ok:
+        if vocab_reason == "missing":
+            parser.error(
+                f"vocab_seed.json is ready in {vocab_dir}, waiting for vocab.json / catalog.json.\n"
+                "Launch Slay the Spire 2 once with the SpireCoop mod enabled (to the main menu) — "
+                "SpireCoop.dll will automatically export aligned vocab.json and catalog.json into that folder, "
+                "then re-run this launcher."
+            )
         parser.error(
-            f"vocab.json / catalog.json not found in {vocab_dir}.\n"
-            "Start Slay the Spire 2 once with the SpireCoop mod enabled (to the main menu) — "
-            "SpireCoop.dll will automatically export vocab.json and catalog.json into that folder, "
-            "then re-run this launcher."
+            f"vocab.json in {vocab_dir} is not aligned with this checkpoint ({vocab_reason}).\n"
+            "vocab_seed.json has been written — start (or restart) Slay the Spire 2 once to the main menu "
+            "so SpireCoop.dll automatically re-exports aligned vocab.json and catalog.json, then re-run this launcher."
         )
 
     _warn_if_nvidia_cpu_torch()

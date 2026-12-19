@@ -259,6 +259,16 @@ class CoopPolicy:
         chosen_key = _resolve_weights_key(ck, fmt, cfg.weights_key)
         sd_raw = ck[chosen_key]
         sd = {k.removeprefix("_orig_mod."): (v.float() if v.is_floating_point() else v) for k, v in sd_raw.items()}
+        from spire_coop.mod_bridge.global_backend import remap_ids_weight_for_vocab_growth
+
+        ids_key = "base.ids.weight" if (is_mp and "base.ids.weight" in sd) else "ids.weight"
+        sd = remap_ids_weight_for_vocab_growth(
+            sd,
+            registry=ck.get("vocab_registry"),
+            tok_cfg=tok_cfg,
+            live_layout=tokenizer.layout,
+            key=ids_key,
+        )
 
         model: MultiSeatSpireStudent | SpireToE2EStudent
         if is_mp:

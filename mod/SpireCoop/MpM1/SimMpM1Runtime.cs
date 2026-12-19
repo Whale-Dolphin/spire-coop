@@ -61,6 +61,8 @@ internal static class SimMpM1Runtime
     private static int _connecting;
     private static DateTime _lastConnectAttemptUtc = DateTime.MinValue;
     private static DateTime _lastVocabRetryUtc = DateTime.MinValue;
+    private static long _lastSeedLength = -1;
+    private static DateTime _lastSeedWriteUtc = DateTime.MinValue;
     private static string? _lastLoggedConnectError;
 
     public static bool Enabled => SimConfig.Instance.MpM1Enabled;
@@ -137,14 +139,23 @@ internal static class SimMpM1Runtime
         }
 
         // Auto-export vocab.json + catalog.json on main menu as soon as ModelDb is ready,
-        // so Windows/macOS players never need .NET 9 SDK or upstream SpireHost.
-        if (_encoder == null && (DateTime.UtcNow - _lastVocabRetryUtc) >= ReconnectInterval)
+        // and hot-re-export if SpireCoop Launcher later drops/updates vocab_seed.json while
+        // the game is already sitting on the main menu or not yet connected.
+        if ((DateTime.UtcNow - _lastVocabRetryUtc) >= ReconnectInterval)
         {
-            _lastVocabRetryUtc = DateTime.UtcNow;
-            TryLoadEncoder();
-            if (_encoder != null)
+            if (_encoder == null)
             {
-                TriggerReconnectIfNeeded(force: true);
+                _lastVocabRetryUtc = DateTime.UtcNow;
+                TryLoadEncoder();
+                if (_encoder != null && SimMp.IsMultiplayer)
+                {
+                    TriggerReconnectIfNeeded(force: true);
+                }
+            }
+            else if (!SimMp.IsMultiplayer || !IsConnected)
+            {
+                _lastVocabRetryUtc = DateTime.UtcNow;
+                TryReloadIfSeedChanged();
             }
         }
 
@@ -275,12 +286,73 @@ internal static class SimMpM1Runtime
             _encoder = encoder;
             _controller!.AttachEncoder(encoder);
             LoadError = null;
+            RecordSeedStamp(vocabDir);
             ModLog.Info($"Loaded ObsEncoder vocab_hash={encoder.VocabHash} catalog_hash={encoder.CatalogHash} sts2_sha256={encoder.LiveSts2Sha256}");
         }
         catch (Exception ex)
         {
             LoadError = $"M1 vocab/build mismatch: {ex.Message}";
             ModLog.Error($"Fail-closed ObsEncoder load error: {ex}");
+        }
+    }
+
+    private static void RecordSeedStamp(string vocabDir)
+    {
+        try
+        {
+            string seedPath = Path.Combine(vocabDir, ClientVocabExporter.SeedFileName);
+            if (File.Exists(seedPath))
+            {
+                var info = new FileInfo(seedPath);
+                _lastSeedLength = info.Length;
+                _lastSeedWriteUtc = info.LastWriteTimeUtc;
+            }
+            else
+            {
+                _lastSeedLength = -1;
+                _lastSeedWriteUtc = DateTime.MinValue;
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryReloadIfSeedChanged()
+    {
+        if (_encoder == null)
+        {
+            return;
+        }
+        try
+        {
+            string vocabDir = ResolveVocabDir();
+            string seedPath = Path.Combine(vocabDir, ClientVocabExporter.SeedFileName);
+            if (!File.Exists(seedPath))
+            {
+                return;
+            }
+            var info = new FileInfo(seedPath);
+            if (info.Length == _lastSeedLength && info.LastWriteTimeUtc == _lastSeedWriteUtc)
+            {
+                return;
+            }
+            _lastSeedLength = info.Length;
+            _lastSeedWriteUtc = info.LastWriteTimeUtc;
+            if (ClientVocabExporter.IsCompatibleWithSeed(_encoder.Vocab, seedPath))
+            {
+                return;
+            }
+            ModLog.Info($"[VocabExport] Detected new/updated {ClientVocabExporter.SeedFileName}; re-exporting aligned vocab.json and reloading ObsEncoder.");
+            TryLoadEncoder();
+            if (_encoder != null && SimMp.IsMultiplayer)
+            {
+                TriggerReconnectIfNeeded(force: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"[VocabExport] Failed to check {ClientVocabExporter.SeedFileName}: {ex.Message}");
         }
     }
 

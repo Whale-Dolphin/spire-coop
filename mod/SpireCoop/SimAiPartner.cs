@@ -215,7 +215,7 @@ internal sealed class SimAiPartner
     private static void TickAll()
     {
 #if SPIRE_MP_M1
-        if (SimMp.IsMultiplayer && SimMpM1Runtime.Enabled)
+        if (SimMpM1Runtime.Enabled)
         {
             try
             {
@@ -225,7 +225,7 @@ internal sealed class SimAiPartner
             {
                 Logger.Log($"[MpM1] Tick failed: {ex}");
             }
-            if (SimMp.AiPartnerGoTest)
+            if (SimMp.IsMultiplayer && SimMp.AiPartnerGoTest)
             {
                 GoLaneCheck();
             }

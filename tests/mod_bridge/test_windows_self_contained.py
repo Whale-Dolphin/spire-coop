@@ -142,8 +142,15 @@ def test_cross_platform_windows_vs_macos_vocab_content_hash_and_registry(tmp_pat
 
 def test_vendored_spire_imports_without_external_spirenet() -> None:
     """Confirm `spire` and `spire_coop.mod_bridge.server` import purely from `spire-coop/src`."""
+    import os
+
     repo_root = Path(__file__).resolve().parents[2]
     src_dir = repo_root / "src"
+    clean_env = {"PYTHONPATH": str(src_dir), "PATH": ""}
+    if sys.platform == "win32":
+        for k in ("SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP"):
+            if k in os.environ:
+                clean_env[k] = os.environ[k]
     proc = subprocess.run(
         [
             sys.executable,
@@ -151,9 +158,57 @@ def test_vendored_spire_imports_without_external_spirenet() -> None:
             "import spire, spire.proto, spire.schema, spire.vocab, spire.tokenize, spire.tactical_mech, spire_coop.mod_bridge.server; "
             "print(spire.__file__)",
         ],
-        env={"PYTHONPATH": str(src_dir), "PATH": ""},
+        env=clean_env,
         capture_output=True,
         text=True,
         check=True,
     )
     assert str(src_dir.resolve()) in str(Path(proc.stdout.strip()).resolve())
+
+
+def test_remap_ids_weight_preserves_logits_when_baselib_grows_prompt_key() -> None:
+    """Appending BaseLib prompt_key entries crosses the 64-row alignment boundary (+64 rows in ids.weight);
+    region-aware remapping must load cleanly and keep every existing category's rows bit-identical."""
+    import torch
+    from spire.synth import make_synthetic_vocab
+    from spire.tokenize import Tokenizer
+    from spire.vocab import Vocab
+    from spire_coop.mod_bridge.global_backend import remap_ids_weight_for_vocab_growth
+    from spire_coop.models.solo_student import make_student_tokenizer_config
+
+    base_obj = make_synthetic_vocab()
+    # Grow prompt_key to 60 entries (embedding_rows=192), then add 7 BaseLib keys -> 67 (embedding_rows=256)
+    pk = list(base_obj["categories"]["prompt_key"]["entries"])
+    while len(pk) < 60:
+        pk.append(f"prompt/P_{len(pk)}")
+    base_obj["categories"]["prompt_key"]["entries"] = pk
+    ck_vocab = Vocab(base_obj)
+
+    live_obj = json.loads(json.dumps(base_obj))
+    for i in range(7):
+        live_obj["categories"]["prompt_key"]["entries"].append(f"card_selection/BASELIB-KEY_{i}")
+    live_vocab = Vocab(live_obj)
+
+    tok_cfg = make_student_tokenizer_config()
+    ck_layout = Tokenizer(ck_vocab, tok_cfg).layout
+    live_layout = Tokenizer(live_vocab, tok_cfg).layout
+    assert live_layout.n_learned == ck_layout.n_learned + 64
+
+    gen = torch.Generator().manual_seed(7)
+    ck_w = torch.randn((ck_layout.n_learned, 16), generator=gen)
+    ck_w[0].zero_()
+    registry = {cat: list(c.entries) for cat, c in ck_vocab.categories.items()}
+
+    remapped = remap_ids_weight_for_vocab_growth(
+        {"ids.weight": ck_w},
+        registry=registry,
+        tok_cfg=tok_cfg,
+        live_layout=live_layout,
+    )["ids.weight"]
+    assert remapped.shape == (live_layout.n_learned, 16)
+    assert torch.equal(remapped[0], ck_w[0])
+    for rkey, (ck_off, ck_rows) in ck_layout.regions.items():
+        live_off, live_rows = live_layout.regions[rkey]
+        assert torch.equal(remapped[live_off : live_off + ck_rows], ck_w[ck_off : ck_off + ck_rows])
+        if live_rows > ck_rows:
+            assert torch.equal(remapped[live_off + ck_rows], ck_w[ck_off + 1])

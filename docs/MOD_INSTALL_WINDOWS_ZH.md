@@ -47,8 +47,8 @@ python spirecoop_launcher.py
 
 启动器会自动完成全部步骤：
 1. 从 GitHub Release 下载并校验 SHA-256 的 `global-b2-bf16.pt`（约 136 MB，仅首次下载）；
-2. 写入 `vocab_seed.json`（与模型嵌入层 ID 严格对齐，若游戏在首次运行启动器前已打开过，重启一次游戏即可自动对齐）；
-3. 自动定位 Steam 中的《杀戮尖塔 2》目录并从 `SlayTheSpire2.pck` 提取 `fair-localization-eng.json`（若游戏装在非默认盘符未自动找到，可加 `--game-dir "E:\Applications\Steam\steamapps\common\Slay the Spire 2"`）；
+2. 写入 `vocab_seed.json`（与模型嵌入层 ID 严格对齐）；若游戏正开在主菜单，`SpireCoop.dll` 会在约 2 秒内自动热重导对齐后的 `vocab.json` / `catalog.json`，启动器自动继续无需重启游戏；若游戏尚未打开，启动一次游戏到主菜单后再运行启动器即可；
+3. 自动定位 Steam 中的《杀戮尖塔 2》目录并从 `SlayTheSpire2.pck` 提取英文 `fair-localization-eng.json`（中文客户端也会自动用英文词条解析卡牌/遗物/能力机制，避免特征退化；若游戏装在非默认盘符未自动找到，可加 `--game-dir "E:\Applications\Steam\steamapps\common\Slay the Spire 2"`）；
 4. 自动启用 CUDA（`bf16`/`fp16`）或 CPU（`fp32`）并监听 `127.0.0.1:19042`。
 
 看到 `listening on 127.0.0.1:19042` 后，切回游戏开多人房间（可单人开房点「添加 AI 队友」，或拉好友联机），终端出现 `HELLO ok=True` 即连接成功！
@@ -58,7 +58,7 @@ python spirecoop_launcher.py
 ## 三、常见问题排查
 
 - **提示检测到 NVIDIA GPU 但 PyTorch 未开启 CUDA**：说明之前 `pip install .` 从默认 PyPI 装了 CPU 版 PyTorch，执行 `pip install --upgrade torch --index-url https://download.pytorch.org/whl/cu128` 即可。
-- **提示 `ID mismatch` 或首次启动顺序反了**：先运行一次 `python spirecoop_launcher.py` 让它把 `vocab_seed.json` 写进 `%LOCALAPPDATA%\SpireCoop\vocab\`，删除该目录下的旧 `vocab.json` 后重开一次游戏到主菜单，Mod 会按模型 ID 顺序自动重新导出。
+- **提示 `vocab.json is not aligned`**：说明启动器写入 `vocab_seed.json` 时游戏未打开；此时只需打开一次游戏到主菜单（会自动按 `vocab_seed.json` 重导，无需手动删文件），再重新运行 `python spirecoop_launcher.py` 即可。
 - **配置文件位置**：
   - Windows：`%LOCALAPPDATA%\SpireCoop\SpireCoop.conf`（词表默认在 `%LOCALAPPDATA%\SpireCoop\vocab`）
   - macOS：`~/Library/Application Support/SpireCoop/SpireCoop.conf`

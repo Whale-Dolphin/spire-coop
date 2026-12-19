@@ -91,8 +91,10 @@ internal static class ClientVocabExporter
 
             JObj catalog = BuildClientCatalog(vocab);
 
-            WriteAtomicUtf8(vocabPath, CanonicalJson.Pretty(vocab.ToJson()));
+            // Write catalog.json before vocab.json so an external launcher polling vocab.json
+            // never observes a fresh vocab paired with a stale catalog.
             WriteAtomicUtf8(catalogPath, CanonicalJson.Pretty(catalog));
+            WriteAtomicUtf8(vocabPath, CanonicalJson.Pretty(vocab.ToJson()));
             statusMessage = $"Auto-exported vocab.json (hash={vocab.Hash}) and catalog.json to '{vocabDir}'";
             ModLog.Info($"[VocabExport] {statusMessage}");
             return true;
@@ -148,7 +150,7 @@ internal static class ClientVocabExporter
         return null;
     }
 
-    private static bool IsCompatibleWithSeed(VocabSet existing, string seedPath)
+    internal static bool IsCompatibleWithSeed(VocabSet existing, string seedPath)
     {
         try
         {

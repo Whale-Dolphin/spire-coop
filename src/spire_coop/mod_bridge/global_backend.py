@@ -106,6 +106,60 @@ def _verify_vocab_registry_compat(registry: Mapping[str, Any], live_vocab: Any) 
     return True, "ok"
 
 
+def remap_ids_weight_for_vocab_growth(
+    sd: dict[str, Any],
+    *,
+    registry: Mapping[str, Any] | None,
+    tok_cfg: Any,
+    live_layout: Any,
+    key: str = "ids.weight",
+) -> dict[str, Any]:
+    """Remap flat learned-ID embedding table when append-only vocab growth (e.g. BaseLib prompt
+    keys or a game update) pushes any category across its 64-row alignment boundary."""
+    import torch
+    from spire.tokenize import Tokenizer
+    from spire.vocab import Vocab
+
+    ck_w = sd.get(key)
+    if not torch.is_tensor(ck_w) or ck_w.ndim != 2 or int(ck_w.shape[0]) == int(live_layout.n_learned):
+        return sd
+    if not isinstance(registry, Mapping) or not registry:
+        raise ValueError(
+            f"{key} shape mismatch ({tuple(ck_w.shape)} vs ({live_layout.n_learned}, {ck_w.shape[1]})) "
+            "and checkpoint lacks vocab_registry to remap per-category embedding regions"
+        )
+    ck_vocab_obj = {
+        "schema": 1,
+        "game_version": "checkpoint",
+        "sts2_sha256": "",
+        "vocab_version": 1,
+        "categories": {
+            str(cat): {"entries": [str(e) for e in entries], "retired": []}
+            for cat, entries in registry.items()
+        },
+    }
+    ck_layout = Tokenizer(Vocab(ck_vocab_obj), tok_cfg).layout
+    if int(ck_layout.n_learned) != int(ck_w.shape[0]):
+        raise ValueError(
+            f"Cannot remap {key}: checkpoint vocab_registry layout n_learned={ck_layout.n_learned} "
+            f"!= tensor rows={ck_w.shape[0]}"
+        )
+    new_w = torch.zeros((int(live_layout.n_learned), int(ck_w.shape[1])), dtype=ck_w.dtype)
+    new_w[0] = ck_w[0]
+    for region_key, (live_off, live_rows) in live_layout.regions.items():
+        if region_key not in ck_layout.regions:
+            continue
+        ck_off, ck_rows = ck_layout.regions[region_key]
+        copy_n = min(int(ck_rows), int(live_rows))
+        new_w[live_off : live_off + copy_n] = ck_w[ck_off : ck_off + copy_n]
+        if int(live_rows) > copy_n and not region_key.startswith("p:") and int(ck_rows) > 1:
+            # New alignment rows beyond checkpoint slack default to that category's trained <UNK>.
+            new_w[live_off + copy_n : live_off + int(live_rows)] = ck_w[ck_off + 1]
+    out = dict(sd)
+    out[key] = new_w
+    return out
+
+
 def _check_global_checkpoint(
     state: Any,
     live_vocab_hash: int,
@@ -267,6 +321,13 @@ class GlobalB2PolicyBackend:
             str(k).removeprefix("_orig_mod."): (v.float() if v.is_floating_point() else v)
             for k, v in st["state_dict"].items()
         }
+        sd = remap_ids_weight_for_vocab_growth(
+            sd,
+            registry=st.get("vocab_registry"),
+            tok_cfg=tok_cfg,
+            live_layout=tokenizer.layout,
+            key="ids.weight",
+        )
         team_features = bool(st.get("team_features")) or any(k.startswith(TEAM_FEATURES_PREFIX) for k in sd)
         if team_features:
             attach_team_features(net, tokenizer.layout)

@@ -20,18 +20,19 @@
 ## Download & Installation Guide (Self-Contained — No SpireNet Clone or .NET 9 SDK Needed)
 
 1. **Install the mod (all players)**: subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) (`>= 3.4.7`) and **SpireCoop** on Steam Workshop, or extract `SpireCoop-v0.1.1.zip` from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) into `<GameDir>/mods/SpireCoop/`. **Friends receiving advice from a host are done here — no Python or weights required.**
-2. **Launch *Slay the Spire 2* once to the main menu (host / 1P+AI)**: `SpireCoop.dll` automatically exports `vocab.json` and `catalog.json` from your legal game install (works on `v0.115.0` and future patches) into `%LOCALAPPDATA%\SpireCoop\vocab` (macOS: `~/Library/Application Support/SpireCoop/vocab`).
+2. **Launch *Slay the Spire 2* to the main menu (keep it open; host / 1P+AI)**: `SpireCoop.dll` automatically exports `vocab.json` and `catalog.json` from your legal game install (works on `v0.115.0` and future patches) into `%LOCALAPPDATA%\SpireCoop\vocab` (macOS: `~/Library/Application Support/SpireCoop/vocab`).
 3. **Start the local AI server**: download and extract `SpireCoop-Launcher.zip` (bundles the minimal pure-Python `spire` runtime) from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases), then run inside the folder:
 
 ```powershell
 # Windows NVIDIA GPUs (RTX 50-series Blackwell / RTX 30/40-series) — install CUDA PyTorch first:
 python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
 
-# Install and launch (downloads & SHA-256 checks global-b2-bf16.pt, auto-extracts English localization, serves 127.0.0.1:19042):
+# Install and launch (downloads & SHA-256 checks global-b2-bf16.pt, hot-aligns vocab with the running game, extracts English localization, serves 127.0.0.1:19042):
 python -m pip install .
 python spirecoop_launcher.py
 ```
 
+- When the game is open on the main menu, `SpireCoop.dll` automatically detects `vocab_seed.json` and hot-re-exports aligned `vocab.json` / `catalog.json` within ~2 s (no game restart needed); if you run the launcher before opening the game, simply start the game once to the main menu and re-run the launcher.
 - macOS / CPU-only hosts only need the last two commands (automatic `fp32` CPU fallback, ~22 ms/step).
 - Pass `--game-dir "<Slay the Spire 2 install dir>"` if Steam is in a custom location, or `--offline --checkpoint global-b2-bf16.pt` for offline use. The mod never spawns external processes.
 - See [`docs/MOD_INSTALL_WINDOWS_ZH.md`](docs/MOD_INSTALL_WINDOWS_ZH.md) (Chinese Windows guide) and [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md).
