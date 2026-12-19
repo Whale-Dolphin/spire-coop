@@ -46,6 +46,7 @@ internal static partial class ZhText
         ("Confirm", "确认"),
         ("Proceed", "继续"),
         ("Leave shop", "离开商店"),
+        ("Open chest", "打开宝箱"),
         ("Wait", "等待"),
 
         // Coach team view notes

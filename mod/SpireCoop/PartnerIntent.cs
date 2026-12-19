@@ -589,6 +589,7 @@ internal static class PartnerIntentText
             "Confirm" => L10n.T("Confirm"),
             "Proceed" => L10n.T("Proceed"),
             "Leave shop" => L10n.T("Leave shop"),
+            "Open chest" => L10n.T("Open chest"),
             "Wait" => L10n.T("Wait"),
             _ => l,
         };

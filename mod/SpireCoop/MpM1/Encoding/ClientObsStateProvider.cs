@@ -171,6 +171,11 @@ public sealed class ClientObsStateProvider : IObsStateProvider
         {
             _treasureAwardFinished = true;
         }
+        else
+        {
+            // Next relic-picking round after a tie: clear prior round's local vote cache.
+            Array.Fill(_treasureVote, -1);
+        }
     }
 
     public bool IsTreasureAwardFinished() => _treasureAwardFinished;

@@ -374,6 +374,15 @@ internal static class MpM1AdviceMapper
             case Verb.Proceed:
                 return DescribeProceed(kind, screen);
 
+            case Verb.OpenChest:
+                return new MpM1ActionDescriptor
+                {
+                    Kind = kind,
+                    Verb = MpM1ActionVerb.OpenChest,
+                    Label = "Open chest",
+                    ScreenIndex = 0,
+                };
+
             case Verb.ChooseOption:
                 return DescribeChooseOption(kind, act, run, localSeat, me, screen);
 

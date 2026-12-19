@@ -714,6 +714,14 @@ internal static class Program
         };
         MpM1MappedAdvice mapped = MpM1AdviceMapping.MapReply(MakeReply(1, true, (1, 0.58f, false), (0, 0.42f, false)), actions);
         Assert(mapped.Success && mapped.Best != null && mapped.Best.Index == 1 && mapped.Best.Label == "Anchor", "treasure relic vote");
+
+        var chestActions = new List<MpM1ActionDescriptor>
+        {
+            new() { Kind = MpM1DecisionKind.Treasure, Verb = MpM1ActionVerb.OpenChest, Label = "Open chest", ScreenIndex = 0 },
+        };
+        MpM1MappedAdvice chestMapped = MpM1AdviceMapping.MapReply(MakeReply(0, false, (0, 1.0f, false)), chestActions);
+        Assert(chestMapped.Success && chestMapped.Best != null && chestMapped.Best.Action == "choose" && chestMapped.Best.Index == 0 && chestMapped.Best.Label == "Open chest",
+            "treasure OpenChest maps cleanly without HandBack");
     }
 
     private static void TestMpM1MapperBundle()

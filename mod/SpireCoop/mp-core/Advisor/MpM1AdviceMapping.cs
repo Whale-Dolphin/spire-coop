@@ -45,6 +45,7 @@ public enum MpM1ActionVerb
     CrystalClick = 12,
     Proceed = 13,
     Travel = 14,
+    OpenChest = 15,
 }
 
 /// <summary>
@@ -403,6 +404,7 @@ public static class MpM1AdviceMapping
             case MpM1ActionVerb.ChooseOption:
             case MpM1ActionVerb.CrystalClick:
             case MpM1ActionVerb.Proceed:
+            case MpM1ActionVerb.OpenChest:
                 if (desc.RequiresScreenMapping && (!desc.ScreenIndex.HasValue || desc.ScreenIndex.Value < 0))
                 {
                     error = $"{desc.Kind} action '{label}' could not be matched to a live UI option";

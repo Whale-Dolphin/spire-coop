@@ -36,6 +36,7 @@ internal sealed class LocalAdvisorPromptTracker : IPartnerDecisionState
     private PendingCrystalPrompt? _localCrystal;
     private readonly Stack<PartnerRewardScreen> _localRewardStack = new();
     private AbstractRoom? _lastRoom;
+    private bool _localTreasureChestOpened;
 
     public LocalAdvisorPromptTracker(
         ClientObsStateProvider stateProvider,
@@ -52,6 +53,7 @@ internal sealed class LocalAdvisorPromptTracker : IPartnerDecisionState
         _localCrystal = null;
         _localRewardStack.Clear();
         _lastRoom = null;
+        _localTreasureChestOpened = false;
     }
 
     public void OnCardSelectPromptCreated(CapturedCardSelectPrompt captured, RunContext? ctx)
@@ -135,6 +137,7 @@ internal sealed class LocalAdvisorPromptTracker : IPartnerDecisionState
             _localBundle = null;
             _localCrystal = null;
             _localRewardStack.Clear();
+            _localTreasureChestOpened = false;
         }
     }
 
@@ -250,8 +253,20 @@ internal sealed class LocalAdvisorPromptTracker : IPartnerDecisionState
 
     public bool HasOpenedTreasureChest(int seat)
     {
+        if (_localTreasureChestOpened
+            || _stateProvider.HasOpenedTreasureChest(seat)
+            || _stateProvider.IsTreasureAwardFinished())
+        {
+            _localTreasureChestOpened = true;
+            return true;
+        }
         TreasureRoomRelicSynchronizer? ts = RunManager.Instance?.TreasureRoomRelicSynchronizer;
-        return ts?.CurrentRelics is { Count: > 0 };
+        if (ts?.CurrentRelics is { Count: > 0 })
+        {
+            _localTreasureChestOpened = true;
+            return true;
+        }
+        return false;
     }
 
     public bool IsTreasureAwardFinished() => _stateProvider.IsTreasureAwardFinished();

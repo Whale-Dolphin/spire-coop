@@ -575,6 +575,7 @@ internal static class SimMpM1Runtime
             int seat = SeatOfPlayer(RunManager.Instance?.DebugOnlyGetState(), player);
             if (seat >= 0)
             {
+                _stateProvider?.MarkTreasureChestOpened(seat);
                 TaskHelper.RunSafely(ObserveTreasureGoldAsync(seat, task));
             }
         };
@@ -603,8 +604,16 @@ internal static class SimMpM1Runtime
             }
         };
 
-        MpSyncObserverPatches.OnTeammateActionFinished += seat => _controller?.OnTeammateActed(seat);
-        MpSyncObserverPatches.OnSeatEndedTurn += seat => _controller?.OnSeatEndedTurn(seat);
+        MpSyncObserverPatches.OnTeammateActionFinished += seat =>
+        {
+            _controller?.OnTeammateActed(seat);
+            SimAdvisor.Instance.OnMpTeammateBoardChanged(seat);
+        };
+        MpSyncObserverPatches.OnSeatEndedTurn += seat =>
+        {
+            _controller?.OnSeatEndedTurn(seat);
+            SimAdvisor.Instance.OnMpTeammateBoardChanged(seat);
+        };
 
         CombatManager.Instance.CombatWon += room =>
         {

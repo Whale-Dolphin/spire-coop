@@ -190,6 +190,7 @@ internal static class PartnerIntentTests
 
         L10n.Override = "zh";
         check("text: zh verbs", PartnerIntentText.Label("End turn"), "结束回合");
+        check("text: zh open chest", PartnerIntentText.Label("Open chest"), "打开宝箱");
         check("text: zh status", PartnerIntentText.Status(new PartnerSeatIntent { WaitForName = "螃蟹" }, PartnerIntentStatus.Waiting), "等待 螃蟹 先行动");
         check("text: zh view names", string.Join("/", Enum.GetValues<MpAdviceView>().Select(MpAdviceViews.Describe)), "我的视角/只看 AI/AI + 我/全局");
     }

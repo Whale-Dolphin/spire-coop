@@ -18,8 +18,10 @@ using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using SpireHost.Driver;
+using SpireHost.Driver.Combat;
 using Sts2AiMp.Core.Advisor;
 using Sts2AiMp.Core.Perspective;
 using Sts2AiMp.Core.Protocol;
@@ -33,11 +35,85 @@ internal sealed class SimMpM1Advisor
     public static readonly SimMpM1Advisor Instance = new();
 
     private long _latestGen;
+    private long _inflightGen;
     private bool? _lastLoggedCommUsed;
+
+    public bool IsInflight
+    {
+        get
+        {
+            long inflight = Volatile.Read(ref _inflightGen);
+            return inflight != 0 && inflight == Volatile.Read(ref _latestGen);
+        }
+    }
 
     public void CancelInflight()
     {
         Interlocked.Increment(ref _latestGen);
+        Volatile.Write(ref _inflightGen, 0);
+    }
+
+    /// <summary>
+    /// True when the local player is actively in combat on the player turn, hasn't ended
+    /// turn, and both the combat engine and the local seat are settled and ready to act
+    /// (used by SimAdvisor's multiplayer combat idle watchdog).
+    /// </summary>
+    public bool IsLocalCombatReady()
+    {
+        if (!SimMpM1Runtime.IsReady)
+        {
+            return false;
+        }
+        if (MpAdviceSyncManager.Instance.ClientRoute() == MpClientRoute.HostSync)
+        {
+            return false;
+        }
+        if (!MpAdviceViews.ShowsMyAdvice(MpTeamView.CurrentView))
+        {
+            return false;
+        }
+        RunState? run = RunManager.Instance?.DebugOnlyGetState();
+        CombatManager? cm = CombatManager.Instance;
+        RunManager? rm = RunManager.Instance;
+        if (run == null || cm == null || rm == null || !cm.IsInProgress || run.CurrentRoom is not CombatRoom)
+        {
+            return false;
+        }
+        if (CombatReadiness.Engine(cm, rm, out _) != NotReady.Ready)
+        {
+            return false;
+        }
+        int localSeat = ClientDecisionBuilder.ResolveLocalSeat(run);
+        if (localSeat < 0 || localSeat >= run.Players.Count)
+        {
+            return false;
+        }
+        return CombatReadiness.Seat(cm, rm, run.Players[localSeat], isLocalSeat: true) == NotReady.Ready;
+    }
+
+    private static bool IsTransientCombatNotReady(CombatManager cm, RunManager rm, Player localPlayer)
+    {
+        if (!cm.IsInProgress || cm.IsOverOrEnding || !localPlayer.Creature.IsAlive || cm.IsPlayerReadyToEndTurn(localPlayer))
+        {
+            return false;
+        }
+        NotReady engineWhy = CombatReadiness.Engine(cm, rm, out CombatState? state);
+        if (engineWhy != NotReady.Ready)
+        {
+            return engineWhy is NotReady.ExecutorPaused
+                or NotReady.ExecutorRunning
+                or NotReady.QueueNotEmpty
+                || (engineWhy == NotReady.SynchronizerNotPlayPhase
+                    && state != null
+                    && state.CurrentSide == CombatSide.Player
+                    && !cm.EndingPlayerTurnPhaseOne
+                    && !cm.EndingPlayerTurnPhaseTwo);
+        }
+        NotReady seatWhy = CombatReadiness.Seat(cm, rm, localPlayer, isLocalSeat: true);
+        return seatWhy is NotReady.PhaseNotPlay
+            or NotReady.ExecutingEffect
+            or NotReady.ActionsDisabledLocally
+            or NotReady.QueuePaused;
     }
 
     public void RequestAdvice(
@@ -133,6 +209,14 @@ internal sealed class SimMpM1Advisor
             return;
         }
 
+        // Outside combat, every local action executes against a live UI screen
+        // (SimScreenDecision). When no screen is open (e.g. chest animation, RPS
+        // tiebreak, room transition), do not query BuildForSeat.
+        if (screen == null && !CombatManager.Instance.IsInProgress)
+        {
+            return;
+        }
+
         Player localPlayer = run.Players[localSeat];
         Decision? decision;
         try
@@ -175,6 +259,15 @@ internal sealed class SimMpM1Advisor
             {
                 SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Connected);
                 onReady(advisorGeneration, screen, MpM1AdviceMapper.Unavailable($"此界面暂不支持 ({screen.ScreenName})"));
+            }
+            else if (screen == null
+                     && CombatManager.Instance.IsInProgress
+                     && RunManager.Instance is { } rm
+                     && IsTransientCombatNotReady(CombatManager.Instance, rm, localPlayer))
+            {
+                // Transiently blocked (e.g., teammate card/end-turn animation still running):
+                // retry shortly instead of silently dropping advice and stalling F7 autoplay.
+                SimAdvisor.Instance.ScheduleMpCombatRetry(advisorGeneration);
             }
             return;
         }
@@ -263,6 +356,7 @@ internal sealed class SimMpM1Advisor
             : null;
         TeamFrame? team = globalFrame ? new TeamFrame(run, decision, keptOrigIndices, rowSeats!, localSeat, epoch) : null;
 
+        Volatile.Write(ref _inflightGen, myGen);
         SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Thinking);
         _ = SendQueryAsync(client, meta, seatSpob, descriptors, myGen, advisorGeneration, screen, onReady, team, teamNote);
     }
@@ -325,6 +419,10 @@ internal sealed class SimMpM1Advisor
             }
             Callable.From(() =>
             {
+                if (Volatile.Read(ref _inflightGen) == myGen)
+                {
+                    Volatile.Write(ref _inflightGen, 0);
+                }
                 if (myGen != Volatile.Read(ref _latestGen))
                 {
                     return;
@@ -350,6 +448,10 @@ internal sealed class SimMpM1Advisor
             SimAdvice errAdvice = MpM1AdviceMapper.Unavailable(ex.Message);
             Callable.From(() =>
             {
+                if (Volatile.Read(ref _inflightGen) == myGen)
+                {
+                    Volatile.Write(ref _inflightGen, 0);
+                }
                 if (myGen != Volatile.Read(ref _latestGen))
                 {
                     return;

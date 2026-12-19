@@ -94,7 +94,9 @@ internal sealed class SyncedActionDispatcher
         PartnerChoiceResolver choiceResolver)
     {
         bool inCombat = CombatManager.Instance.IsInProgress;
-        int turn = CombatManager.Instance.DebugOnlyGetState()?.RoundNumber ?? 1;
+        int turn = owner.PlayerCombatState?.TurnNumber
+            ?? CombatManager.Instance.DebugOnlyGetState()?.RoundNumber
+            ?? 1;
 
         // OOC potion use / discard on any non-nested room frame (incl. Reward/Map/Shop/Rest/Event/Treasure)
         if (action.Verb == Verb.UsePotion)

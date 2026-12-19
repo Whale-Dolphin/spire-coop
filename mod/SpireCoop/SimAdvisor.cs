@@ -329,6 +329,12 @@ internal sealed class SimAdvisor
     /// fires only if it is still the latest, so a long ally wait cannot be
     /// cut short by an older timer executing the newer advice.</summary>
     private int _autoPlayGen;
+    private bool _adviceTimerArmed;
+    private bool _autoPlayTimerArmed;
+#if SPIRE_MP_M1
+    private bool _mpLastReplyHadError;
+    private int _mpIdleStallTicks;
+#endif
 
     /// <summary>Backing field — write through <see cref="SetAutoPlay"/> so
     /// SimRuntime.AdvisorAutoplayArmed (the speed patches' gate) stays in
@@ -642,6 +648,9 @@ internal sealed class SimAdvisor
                     Logger.Log("[SimAdvisor] Advisor connected; re-requesting advice for the current decision.");
                     ScheduleAdvice();
                 }
+#if SPIRE_MP_M1
+                CheckMpCombatIdleWatchdog(current);
+#endif
                 return;
             }
             _polledScreen = screen;
@@ -762,6 +771,7 @@ internal sealed class SimAdvisor
         DropInflight();
         SimHud.Instance.ClearAdvice();
         HumanEndTurnPending = false;
+        _aiEndTurnQueued = false;
         ForgetShownAdvice();
         SimCoachChip.Instance.ClearUnpinned();
         _historySeen = 0;
@@ -1002,6 +1012,12 @@ internal sealed class SimAdvisor
     {
         _lastBest = null; // board is (about to be) different; stale recommendation must not execute
         _lastScreen = null;
+        _autoPlayGen++;
+        _autoPlayTimerArmed = false;
+#if SPIRE_MP_M1
+        _mpLastReplyHadError = false;
+        _mpIdleStallTicks = 0;
+#endif
         // A peek is for one decision only: it hides once that is made.
         _peekLatched = false;
         SimHud.Instance.ClearPeek();
@@ -1023,19 +1039,23 @@ internal sealed class SimAdvisor
         {
             if (Engine.GetMainLoop() is not SceneTree tree)
             {
+                _adviceTimerArmed = false;
                 return;
             }
+            _adviceTimerArmed = true;
             SceneTreeTimer timer = tree.CreateTimer(DebounceSeconds);
             timer.Connect(SceneTreeTimer.SignalName.Timeout, Callable.From(() =>
             {
                 if (gen == _generation)
                 {
+                    _adviceTimerArmed = false;
                     RequestAdviceNow();
                 }
             }));
         }
         catch (Exception ex)
         {
+            _adviceTimerArmed = false;
             Logger.Log($"[SimAdvisor] ScheduleAdvice: {ex.Message}");
         }
     }
@@ -1112,7 +1132,9 @@ internal sealed class SimAdvisor
             // left to the catch below: on the Linux game a null dereference
             // is a SIGSEGV that kills the process, never an exception.
             ActionQueueSet? queue = RunManager.Instance.ActionQueueSet;
-            if (queue == null || queue.IsEmpty)
+            ActionExecutor? exec = RunManager.Instance.ActionExecutor;
+            bool execIdle = exec == null || (!exec.IsRunning && exec.CurrentlyRunningAction == null);
+            if ((queue == null || queue.IsEmpty) && execIdle)
             {
                 then(false);
                 return;
@@ -1283,10 +1305,21 @@ internal sealed class SimAdvisor
             if (SimMp.IsMultiplayer && SimMpM1Runtime.Enabled)
             {
                 SimScreenDecision? mpScreen = SimScreenAdvice.Describe();
-                _lastScreen = mpScreen;
-                DropInflight();
-                _adviceDeferredNoClient = !SimMpM1Runtime.IsReady;
-                SimMpM1Advisor.Instance.RequestAdvice(mpScreen, _generation, OnMpM1AdviceReady);
+                if (mpScreen != null)
+                {
+                    _lastScreen = mpScreen;
+                    DropInflight();
+                    _adviceDeferredNoClient = !SimMpM1Runtime.IsReady;
+                    SimMpM1Advisor.Instance.RequestAdvice(mpScreen, _generation, OnMpM1AdviceReady);
+                    return;
+                }
+                if (!CombatManager.Instance.IsInProgress)
+                {
+                    _lastScreen = null;
+                    DropInflight();
+                    return;
+                }
+                AwaitSettledThen(_generation, RequestMpCombatAdviceNow);
                 return;
             }
 #endif
@@ -1694,6 +1727,157 @@ internal sealed class SimAdvisor
     }
 
 #if SPIRE_MP_M1
+    private void RequestMpCombatAdviceNow(bool boardMayHaveMoved)
+    {
+        try
+        {
+            if (SimRuntime.Mode != SimMode.Advisor || !SimMp.IsMultiplayer || !SimMpM1Runtime.Enabled)
+            {
+                return;
+            }
+            SimScreenDecision? mpScreen = SimScreenAdvice.Describe();
+            if (mpScreen != null)
+            {
+                _lastScreen = mpScreen;
+                DropInflight();
+                _adviceDeferredNoClient = !SimMpM1Runtime.IsReady;
+                SimMpM1Advisor.Instance.RequestAdvice(mpScreen, _generation, OnMpM1AdviceReady);
+                return;
+            }
+            if (!CombatManager.Instance.IsInProgress)
+            {
+                return;
+            }
+            _lastScreen = null;
+            DropInflight();
+            _adviceDeferredNoClient = !SimMpM1Runtime.IsReady;
+            SimMpM1Advisor.Instance.RequestAdvice(null, _generation, OnMpM1AdviceReady);
+        }
+        catch (Exception ex)
+        {
+            Logger.Log($"[SimAdvisor] RequestMpCombatAdviceNow: {ex.Message}");
+        }
+    }
+
+    /// <summary>Called when SimMpM1Advisor gets a transient CombatReadiness miss (e.g.
+    /// teammate animation still running) so combat advice & F7 autoplay retry cleanly.</summary>
+    internal void ScheduleMpCombatRetry(long expectedGeneration)
+    {
+        if (SimRuntime.Mode != SimMode.Advisor || expectedGeneration != _generation)
+        {
+            return;
+        }
+        try
+        {
+            if (Engine.GetMainLoop() is not SceneTree tree)
+            {
+                return;
+            }
+            _adviceTimerArmed = true;
+            SceneTreeTimer timer = tree.CreateTimer(
+                0.25,
+                processAlways: true,
+                processInPhysics: false,
+                ignoreTimeScale: true);
+            timer.Connect(SceneTreeTimer.SignalName.Timeout, Callable.From(() =>
+            {
+                if (expectedGeneration == _generation)
+                {
+                    _adviceTimerArmed = false;
+                    RequestAdviceNow();
+                }
+            }));
+        }
+        catch (Exception ex)
+        {
+            _adviceTimerArmed = false;
+            Logger.Log($"[SimAdvisor] ScheduleMpCombatRetry: {ex.Message}");
+        }
+    }
+
+    /// <summary>Called when another seat plays/uses/discards or ends their turn in
+    /// multiplayer combat (EndPlayerTurnAction does not emit History.Changed), keeping
+    /// the Global HUD fresh and waking F7 autoplay once teammates finish.</summary>
+    internal void OnMpTeammateBoardChanged(int actingSeat)
+    {
+        if (SimRuntime.Mode != SimMode.Advisor || !SimMp.IsMultiplayer || !SimMpM1Runtime.Enabled)
+        {
+            return;
+        }
+        try
+        {
+            CombatManager cm = CombatManager.Instance;
+            if (!cm.IsInProgress)
+            {
+                return;
+            }
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run == null || run.Players.Count <= 1)
+            {
+                return;
+            }
+            int localSeat = Sts2AiMp.Mod.Encoding.ClientDecisionBuilder.ResolveLocalSeat(run);
+            if (actingSeat == localSeat || localSeat < 0 || localSeat >= run.Players.Count)
+            {
+                return;
+            }
+            Player me = run.Players[localSeat];
+            if (!me.Creature.IsAlive || cm.IsPlayerReadyToEndTurn(me))
+            {
+                return;
+            }
+            if (SimScreenAdvice.Describe() != null)
+            {
+                return;
+            }
+            ScheduleAdvice();
+        }
+        catch (Exception ex)
+        {
+            Logger.Log($"[SimAdvisor] OnMpTeammateBoardChanged: {ex.Message}");
+        }
+    }
+
+    private void CheckMpCombatIdleWatchdog(SimScreenDecision? current)
+    {
+        if (current != null
+            || !SimMp.IsMultiplayer
+            || !SimMpM1Runtime.Enabled
+            || _mpLastReplyHadError
+            || _aiEndTurnQueued
+            || _adviceTimerArmed
+            || _settleHandler != null
+            || SimMpM1Advisor.Instance.IsInflight
+            || !SimMpM1Advisor.Instance.IsLocalCombatReady())
+        {
+            _mpIdleStallTicks = 0;
+            return;
+        }
+        if (_lastBest == null)
+        {
+            _mpIdleStallTicks++;
+            if (_mpIdleStallTicks >= 2)
+            {
+                _mpIdleStallTicks = 0;
+                Logger.Log("[SimAdvisor] MP combat watchdog: board idle with no standing advice; re-requesting.");
+                ScheduleAdvice();
+            }
+            return;
+        }
+        if (_autoPlay && !SimActions.HostSyncOnly && !_autoPlayTimerArmed)
+        {
+            _mpIdleStallTicks++;
+            if (_mpIdleStallTicks >= 2)
+            {
+                _mpIdleStallTicks = 0;
+                Logger.Log("[SimAdvisor] MP combat watchdog: standing advice idle under autoplay; re-arming.");
+                ScheduleAutoPlay(0);
+            }
+            return;
+        }
+        _mpIdleStallTicks = 0;
+    }
+
     private void OnMpM1AdviceReady(long generation, SimScreenDecision? screen, SimAdvice advice)
     {
         if (SimRuntime.Mode != SimMode.Advisor || generation != _generation)
@@ -1701,6 +1885,8 @@ internal sealed class SimAdvisor
             return;
         }
         bool isCombat = screen == null;
+        _mpLastReplyHadError = advice.HandBack != null;
+        _mpIdleStallTicks = 0;
         _lastBestLabel = advice.Options.FirstOrDefault(o => o.IsBest)?.Label
                          ?? advice.Options.FirstOrDefault()?.Label;
         _lastBest = advice.Best;
@@ -1966,7 +2152,7 @@ internal sealed class SimAdvisor
             }
 
             CombatManager cm = CombatManager.Instance;
-            if (!cm.IsInProgress || cm.PlayerActionsDisabled)
+            if (!cm.IsInProgress)
             {
                 return;
             }
@@ -1976,13 +2162,21 @@ internal sealed class SimAdvisor
             {
                 return;
             }
-            // Backstop for the request-side gate in RequestCombatAdviceNow:
-            // advice computed for one turn must not fire into the next
-            // turn's setup, where an `end_turn` is accepted (and deferred)
-            // before the hand is even drawn.
-            if (player.PlayerCombatState?.Phase != PlayerTurnPhase.Play)
+            if (cm.IsPlayerReadyToEndTurn(player))
             {
-                Logger.Log($"[SimAdvisor] Takeover: not in the play phase ({player.PlayerCombatState?.Phase}); holding.");
+                _lastBest = null;
+                return;
+            }
+            if (cm.PlayerActionsDisabled || player.PlayerCombatState?.Phase != PlayerTurnPhase.Play)
+            {
+                if (player.PlayerCombatState?.Phase != PlayerTurnPhase.Play)
+                {
+                    Logger.Log($"[SimAdvisor] Takeover: not in the play phase ({player.PlayerCombatState?.Phase}); holding.");
+                }
+                if (_autoPlay && !cm.IsOverOrEnding && !cm.IsEnemyTurnStarted)
+                {
+                    ScheduleAutoPlayRetry(250);
+                }
                 return;
             }
 
@@ -2635,6 +2829,8 @@ internal sealed class SimAdvisor
         SimRuntime.AdvisorAutoplayArmed = value;
         if (!value)
         {
+            _autoPlayGen++;
+            _autoPlayTimerArmed = false;
             // Every reason autoplay stops (F7, the runaway guard, game over,
             // leaving Advisor mode) stops the autobattle with it.
             _autobattle = false;
@@ -2884,19 +3080,29 @@ internal sealed class SimAdvisor
         return ms;
     }
 
-    private void ScheduleAutoPlay(int extraMs = 0)
+    private void ScheduleAutoPlay(int extraMs = 0) => ScheduleAutoPlayDelay(0.6 + extraMs / 1000.0);
+
+    private void ScheduleAutoPlayRetry(int delayMs) => ScheduleAutoPlayDelay(delayMs / 1000.0);
+
+    private void ScheduleAutoPlayDelay(double delaySeconds)
     {
         try
         {
             if (Engine.GetMainLoop() is not SceneTree tree)
             {
+                _autoPlayTimerArmed = false;
                 return;
             }
             int gen = ++_autoPlayGen;
+            _autoPlayTimerArmed = true;
             // 0.6 s is the "human can read it and press F7 to veto" grace.
-            SceneTreeTimer timer = tree.CreateTimer(0.6 + extraMs / 1000.0);
+            SceneTreeTimer timer = tree.CreateTimer(delaySeconds);
             timer.Connect(SceneTreeTimer.SignalName.Timeout, Callable.From(() =>
             {
+                if (gen == _autoPlayGen)
+                {
+                    _autoPlayTimerArmed = false;
+                }
                 if (gen == _autoPlayGen && _autoPlay && SimRuntime.Mode == SimMode.Advisor)
                 {
                     if (_autobattle)
@@ -2917,6 +3123,7 @@ internal sealed class SimAdvisor
         }
         catch (Exception ex)
         {
+            _autoPlayTimerArmed = false;
             Logger.Log($"[SimAdvisor] ScheduleAutoPlay: {ex.Message}");
         }
     }

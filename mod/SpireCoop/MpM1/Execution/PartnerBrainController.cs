@@ -59,6 +59,7 @@ internal sealed class PartnerBrainController
     private AbstractRoom? _lastRoom;
     private CombatState? _activeCombatState;
     private int _activeCombatRound = -1;
+    private int _activeCombatTurnSum = -1;
     private int _episodeId;
     private int _dumpCounter;
     private int _paceGoTurn = -1;
@@ -171,6 +172,7 @@ internal sealed class PartnerBrainController
         SimHud.Instance.EnsureMultiplayerHud();
         _activeCombatState = null;
         _activeCombatRound = -1;
+        _activeCombatTurnSum = -1;
         _paceGoTurn = -1;
         _paceLoggedTurn = -1;
         _lastLoggedCommUsed = null;
@@ -356,6 +358,16 @@ internal sealed class PartnerBrainController
                 Board.OnHeld(seat, MpM1AdviceMapper.SeatName(run, seat), PartnerHold.HumanVotes, NowSeconds());
                 continue;
             }
+            bool isTreasureRelicVote = !inCombat
+                && !isNested
+                && decision.Kind == DecisionKind.Treasure
+                && decision.SubKind == (int)TreasurePhase.Relic;
+            if (isTreasureRelicVote && _inflightSeats.Count > 0)
+            {
+                // Serialize treasure relic votes across AI partners so each subsequent seat
+                // sees prior teammates' recorded votes and avoids relic collisions.
+                break;
+            }
             (object? promptToken, int promptStep) = isNested ? _choiceResolver.GetPendingPromptStamp(seat) : (null, 0);
             SubmitDecision(
                 seat,
@@ -369,8 +381,9 @@ internal sealed class PartnerBrainController
                 promptToken,
                 promptStep);
 
-            // Issue one AI seat query at a time in combat so action ordering stays clean.
-            if (inCombat)
+            // Issue one AI seat query at a time in combat (clean action ordering) and during
+            // treasure relic voting (so avoid_teammate_treasure sees earlier picks).
+            if (inCombat || isTreasureRelicVote)
             {
                 break;
             }
@@ -733,6 +746,7 @@ internal sealed class PartnerBrainController
             {
                 _activeCombatState = null;
                 _activeCombatRound = -1;
+                _activeCombatTurnSum = -1;
                 _waitCoord.OnCombatEnded();
                 _watchdogReleased.Clear();
                 Board.OnCombatEnded();
@@ -751,15 +765,18 @@ internal sealed class PartnerBrainController
 
         int n = Math.Min(run.Players.Count, _waitCoord.SeatCount);
         bool[] aliveMask = new bool[n];
+        int turnSum = 0;
         for (int s = 0; s < n; s++)
         {
             aliveMask[s] = run.Players[s].Creature?.IsAlive == true;
+            turnSum += run.Players[s].PlayerCombatState?.TurnNumber ?? 0;
         }
 
         if (!ReferenceEquals(cs, _activeCombatState))
         {
             _activeCombatState = cs;
             _activeCombatRound = cs.RoundNumber;
+            _activeCombatTurnSum = turnSum;
             _waitStreak.Clear();
             _watchdogReleased.Clear();
             _waitCoord.OnCombatStarted(aliveMask);
@@ -776,9 +793,10 @@ internal sealed class PartnerBrainController
             return;
         }
 
-        if (cs.RoundNumber != _activeCombatRound)
+        if (cs.RoundNumber != _activeCombatRound || turnSum != _activeCombatTurnSum)
         {
             _activeCombatRound = cs.RoundNumber;
+            _activeCombatTurnSum = turnSum;
             _waitStreak.Clear();
             _watchdogReleased.Clear();
             _waitCoord.OnTurnStarted(cs.RoundNumber, aliveMask);
@@ -792,14 +810,16 @@ internal sealed class PartnerBrainController
                     BoardEpoch = _waitCoord.BoardEpoch,
                 });
             }
-            return;
         }
 
+        List<Player>? extraTurnPlayers = CombatManager.Instance._turnState?.PlayersTakingExtraTurn;
+        bool inExtraTurn = extraTurnPlayers != null && extraTurnPlayers.Count > 0;
         double now = System.Environment.TickCount64 / 1000.0;
         for (int s = 0; s < n; s++)
         {
             _waitCoord.SetSeatAlive(s, aliveMask[s]);
-            bool ready = CombatManager.Instance.IsPlayerReadyToEndTurn(run.Players[s]);
+            bool excludedFromExtraTurn = inExtraTurn && !extraTurnPlayers!.Contains(run.Players[s]);
+            bool ready = excludedFromExtraTurn || CombatManager.Instance.IsPlayerReadyToEndTurn(run.Players[s]);
             SeatTurnState st = _waitCoord.GetSeat(s);
             if (st.EndedTurn && !ready)
             {
@@ -807,7 +827,8 @@ internal sealed class PartnerBrainController
             }
             else if (!st.EndedTurn && ready && aliveMask[s])
             {
-                // Safety net: an end-turn the action observer missed still releases waiting AIs.
+                // Safety net: an end-turn the action observer missed (or a seat excluded from
+                // an extra turn) still releases waiting AIs.
                 _waitCoord.OnSeatEndedTurn(s);
             }
 
