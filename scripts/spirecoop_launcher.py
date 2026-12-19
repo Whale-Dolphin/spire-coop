@@ -378,7 +378,9 @@ def _warn_if_nvidia_cpu_torch() -> None:
         gpu_name = ""
     if gpu_name:
         print(
-            f"[SpireCoop] Info: Running on fast CPU mode (NVIDIA {gpu_name} also detected; CPU is already smooth for batch=1 gameplay).",
+            f"[SpireCoop] Tip: NVIDIA {gpu_name} detected, currently running on CPU PyTorch.\n"
+            f"[SpireCoop] To upgrade to the isolated CUDA 12.8 GPU runtime (~3-5ms/step), run in PowerShell:\n"
+            f"  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1))) -Cuda",
             flush=True,
         )
 

@@ -42,7 +42,7 @@
 
 > **以后如何更新（三层自动更新）**：底座（精简 Python + CPU PyTorch + NumPy，~200 MB）**仅首次安装一次**；此后每次双击启动器都会在 <1 秒内自动核对最新 `manifest.json`，有新代码仅静默热更 ~150 KB 的纯 Python 业务包，有新模型权重自动下载校验并清理旧缓存；创意工坊用户的 Mod 由 Steam 自动更新，非工坊用户的本地 Mod 也会自动检查更新。断网或离线游玩可追加 `--offline --checkpoint <本地权重路径>`。
 >
-> **性能与 GPU**：单人/联机对局为单帧（batch=1）推理，内置轻量 CPU PyTorch 已非常流畅（约 15–25 ms/步，且免装 ~2.5 GB CUDA 库）。如果 Windows 有 NVIDIA 显卡且希望启用 CUDA 12.8 `bf16`/`fp16`，可手动运行 `install_win.ps1 -Cuda` 或按 [`docs/MOD_INSTALL_WINDOWS_ZH.md`](docs/MOD_INSTALL_WINDOWS_ZH.md) 手动配置。
+> **性能与 GPU**：Windows 一键安装脚本默认自动检测 `nvidia-smi`——检测到 NVIDIA 显卡（RTX 20/30/40/50 系）时自动通过独立 `uv` 拉起隔离的 **CUDA 12.8 GPU 运行时**（免装系统 Python，单步约 3–5 ms）；无 NVIDIA 显卡（或加 `-Cpu`）以及 macOS 自动使用 ~200 MB 便携 CPU 运行时（单步约 15–25 ms）。若下载了绿色 CPU 压缩包后想升级 GPU 运行时，运行 `install_win.ps1 -Cuda` 即可自动切换。
 
 #### 游戏内实用操作
 - **自由拖动概率面板**：鼠标左键按住左侧「全局最优 / 建议 / AI 队友」卡片任意位置即可拖动摆放，双击左键或右键单击恢复默认停靠位置。

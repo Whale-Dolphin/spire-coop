@@ -32,7 +32,9 @@
 
 脚本会自动完成全部步骤：
 1. 自动扫描 Steam 全部盘符定位《杀戮尖塔 2》（若检测到已订阅创意工坊版 `SpireCoop` 则自动跳过本地安装以防双份冲突；未订阅则自动下载并校验安装到 `mods/SpireCoop/`，顺手检查 `BaseLib` 与旧版 `Spire Mentor` 冲突）；
-2. 安装轻量便携运行时到 `%LOCALAPPDATA%\SpireCoop\runtime`（macOS 为 `~/Library/Application Support/SpireCoop/runtime`），**不污染系统环境**；
+2. **自动选对显卡运行时（免装系统 Python，不污染系统环境）**：
+   - Windows 检测到 NVIDIA 显卡（RTX 20/30/40/50 系）→ 自动通过独立 `uv` 在 `%LOCALAPPDATA%\SpireCoop\venv` 安装隔离的 **CUDA 12.8 GPU 运行时**（单步约 3–5 ms）；
+   - 无 NVIDIA 显卡（或加 `-Cpu` 参数）以及 macOS → 自动下载 ~200 MB 便携 CPU 运行时到 `%LOCALAPPDATA%\SpireCoop\runtime`（macOS 为 `~/Library/Application Support/SpireCoop/runtime`）；
 3. 拉取业务代码与模型权重（SHA-256 校验），在桌面创建 **SpireCoop AI** 快捷方式（Windows），并直接启动推理服务；
 4. 游戏进入主菜单后自动完成词表热对齐与英文词条提取，看到 `listening on 127.0.0.1:19042` 后即可在游戏里开房玩耍！
 
@@ -51,13 +53,15 @@
 
 ---
 
-## 三、进阶：手动 Python / NVIDIA CUDA 12.8 安装（可选）
+## 三、进阶：强制 CPU / 升级 GPU 或手动 Python 安装（可选）
 
-内置 CPU PyTorch 对局单帧延迟仅约 15–25 ms，大多数玩家无需额外配置显卡环境。如果 Windows 配备 NVIDIA 显卡（RTX 30/40/50 系列）且希望开启 CUDA 12.8 `bf16`/`fp16`：
-
-- 可使用一键脚本加 `-Cuda` 参数：
+- 如果 Windows 已有绿色 CPU 压缩包并想一键升级到隔离的 **CUDA 12.8 GPU 运行时**（RTX 20/30/40/50 系）：
   ```powershell
   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1))) -Cuda
+  ```
+- 如果 Windows 有 NVIDIA 显卡但只想要小体积（~200 MB）CPU 运行时：
+  ```powershell
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1))) -Cpu
   ```
 - 或手动解压 `SpireCoop-Launcher.zip` 到任意目录，在 Python `>= 3.11` 环境中运行：
   ```powershell

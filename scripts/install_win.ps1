@@ -7,9 +7,12 @@
         irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex
 
     3-layer install into %LOCALAPPDATA%\SpireCoop\:
-      1. Runtime (~200 MB, installed once): downloads prebuilt portable CPU runtime when
-         published on GitHub Releases, or bootstraps standalone uv + isolated Python 3.12
-         venv + PyTorch (CPU by default, or CUDA 12.8 with -Cuda).
+      1. Runtime (installed once, zero system Python):
+         - NVIDIA GPU detected on Windows (default, unless -Cpu is passed): bootstraps standalone
+           uv (~15 MB) + isolated Python 3.12 + CUDA 12.8 PyTorch (RTX 20/30/40/50) into
+           %LOCALAPPDATA%\SpireCoop\venv.
+         - No NVIDIA GPU (or -Cpu): downloads the ~200 MB prebuilt portable CPU runtime zip
+           (or bootstraps uv CPU venv).
       2. App (~150 KB, auto-updates in <1s): downloads & SHA-256 verifies spirecoop-app.zip.
       3. Mod & Weights: auto-detects Slay the Spire 2 via Steam libraryfolders.vdf, skips local
          Mod copy if already subscribed on Steam Workshop, installs/updates local mods\SpireCoop
@@ -17,6 +20,7 @@
 #>
 param(
     [switch]$Cuda,
+    [switch]$Cpu,
     [switch]$NoShortcut,
     [switch]$NoStart,
     [string]$GameDir = "",
@@ -72,12 +76,30 @@ try {
     }
 }
 
-# 2. Layer 2: Portable Runtime (installed once; skipped if already ready)
+# 2. Layer 2: Portable Runtime (auto-GPU CUDA 12.8 when NVIDIA GPU detected, else ~200 MB CPU)
+$GpuName = ""
+if (-not $Cpu) {
+    $nvSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    if ($nvSmi) {
+        try {
+            $nvOut = & $nvSmi.Source --query-gpu=name --format=csv,noheader 2>$null
+            if ($LASTEXITCODE -eq 0 -and $nvOut) {
+                $GpuName = ($nvOut | Select-Object -First 1).Trim()
+            }
+        } catch {}
+    }
+}
+$UseCuda = [bool]($Cuda -or (-not $Cpu -and $GpuName))
+if ($UseCuda) {
+    $gpuLabel = if ($GpuName) { $GpuName } else { "NVIDIA GPU" }
+    Write-Host "[SpireCoop] GPU mode enabled ($gpuLabel -> isolated CUDA 12.8 runtime; pass -Cpu for ~200 MB CPU-only runtime)." -ForegroundColor Cyan
+}
+
 $PythonExe = $null
 foreach ($cand in @(
+    (Join-Path $VenvDir "Scripts\python.exe"),
     (Join-Path $RuntimeDir "python.exe"),
-    (Join-Path $RuntimeDir "Scripts\python.exe"),
-    (Join-Path $VenvDir "Scripts\python.exe")
+    (Join-Path $RuntimeDir "Scripts\python.exe")
 )) {
     if (Test-Path $cand) {
         $PythonExe = $cand
@@ -85,15 +107,30 @@ foreach ($cand in @(
     }
 }
 
+# If an existing CPU runtime is found and user explicitly requested -Cuda, upgrade to isolated CUDA 12.8 runtime.
+if ($PythonExe -and $Cuda) {
+    $hasCuda = $false
+    try {
+        $probe = & $PythonExe -c "import torch; print('1' if torch.cuda.is_available() else '0')" 2>$null
+        if ($LASTEXITCODE -eq 0 -and ($probe | Select-Object -Last 1).Trim() -eq "1") {
+            $hasCuda = $true
+        }
+    } catch {}
+    if (-not $hasCuda) {
+        Write-Host "[SpireCoop] Existing runtime is CPU-only; installing isolated CUDA 12.8 GPU runtime..." -ForegroundColor Cyan
+        $PythonExe = $null
+    }
+}
+
 if (-not $PythonExe) {
     $rtUrl = $Manifest.runtime_win_x64_url
     $rtSha = $Manifest.runtime_win_x64_sha256
-    if (-not $Cuda -and $rtUrl -and $rtSha) {
+    if (-not $UseCuda -and $rtUrl -and $rtSha) {
         $rtZip = Join-Path $Root "runtime-win-x64.zip"
         Download-Verified -Url $rtUrl -ExpectedSha $rtSha -DestPath $rtZip
         $rtStage = Join-Path $Root "runtime_staging"
         if (Test-Path $rtStage) { Remove-Item -Recurse -Force $rtStage }
-        Write-Host "[SpireCoop] Extracting portable runtime (~200 MB, one-time)..." -ForegroundColor Cyan
+        Write-Host "[SpireCoop] Extracting portable CPU runtime (~200 MB, one-time)..." -ForegroundColor Cyan
         Expand-Archive -Path $rtZip -DestinationPath $rtStage -Force
         Remove-Item -Force $rtZip
         $inner = Join-Path $rtStage "runtime"
@@ -108,7 +145,7 @@ if (-not $PythonExe) {
 }
 
 if (-not $PythonExe) {
-    # Fallback: bootstrap lightweight standalone uv (~15 MB) + isolated Python 3.12 venv
+    # Bootstrap lightweight standalone uv (~15 MB) + isolated Python 3.12 runtime (CUDA 12.8 for NVIDIA GPUs, or CPU)
     $UvExe = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
     if (-not $UvExe) {
         $localUv = Join-Path $ToolsDir "uv.exe"
@@ -125,10 +162,10 @@ if (-not $PythonExe) {
         throw "Failed to install uv. Please download SpireCoop-Launcher-win-x64.zip from GitHub Releases."
     }
     Write-Host "[SpireCoop] Creating isolated Python 3.12 runtime in $VenvDir (one-time)..." -ForegroundColor Cyan
-    & $UvExe venv $VenvDir --python 3.12
+    & $UvExe venv $VenvDir --python 3.12 --clear
     $PythonExe = Join-Path $VenvDir "Scripts\python.exe"
-    $TorchIdx = if ($Cuda) { "https://download.pytorch.org/whl/cu128" } else { "https://download.pytorch.org/whl/cpu" }
-    $ModeTag = if ($Cuda) { "CUDA 12.8" } else { "lightweight CPU (~180 MB)" }
+    $TorchIdx = if ($UseCuda) { "https://download.pytorch.org/whl/cu128" } else { "https://download.pytorch.org/whl/cpu" }
+    $ModeTag = if ($UseCuda) { "GPU CUDA 12.8 (RTX 20/30/40/50)" } else { "lightweight CPU (~180 MB)" }
     Write-Host "[SpireCoop] Installing PyTorch ($ModeTag) + NumPy..." -ForegroundColor Cyan
     & $UvExe pip install --python $PythonExe torch --index-url $TorchIdx
     & $UvExe pip install --python $PythonExe "numpy>=1.26"

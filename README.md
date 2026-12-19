@@ -42,7 +42,7 @@ Download and extract the bundle for your platform from [GitHub Releases](https:/
 
 > **How Updates Work (3-Layer Auto-Updater)**: The stripped portable Python + CPU PyTorch + NumPy runtime (~200 MB) is installed **once**. Every subsequent launch checks `manifest.json` in <1 s: app code updates download only ~150 KB (`spirecoop-app.zip`) with SHA-256 verification and atomic swap; new model weights auto-download and prune stale caches; Workshop mods auto-update via Steam while non-Workshop local mods auto-update in place. Pass `--offline --checkpoint <path>` for offline runs.
 >
-> **CPU vs. NVIDIA CUDA**: Batch-1 gameplay inference already runs smoothly on CPU (~15–25 ms/step) without a ~2.5 GB CUDA toolkit download. Windows NVIDIA users who want CUDA 12.8 `bf16`/`fp16` acceleration can run `install_win.ps1 -Cuda` or follow [`docs/MOD_INSTALL_WINDOWS_ZH.md`](docs/MOD_INSTALL_WINDOWS_ZH.md).
+> **CPU vs. NVIDIA CUDA**: The Windows one-line installer automatically detects NVIDIA GPUs via `nvidia-smi` and installs an isolated **CUDA 12.8 GPU runtime** (RTX 20/30/40/50, ~3–5 ms/step, zero system Python needed). Hosts without an NVIDIA GPU (or passing `-Cpu`) and macOS automatically use the ~200 MB portable CPU runtime (~15–25 ms/step). If you started from the portable CPU zip and want to switch to CUDA 12.8 later, run `install_win.ps1 -Cuda`.
 
 #### In-Game Tips
 - **Draggable HUD Panel**: Left-drag anywhere on the Global / Advice / AI teammates card to reposition it; double-click or right-click to snap back to default.
