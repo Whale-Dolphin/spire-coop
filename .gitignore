@@ -1,0 +1,110 @@
+# =============================================================================
+# spire-coop public repository .gitignore
+# =============================================================================
+# Strictly excludes model weights, game-derived data/binaries, training outputs,
+# logs, caches, secrets, and local environment files.
+
+# --- Model weights & checkpoints (NEVER commit) ---
+*.pt
+*.pth
+*.ckpt
+*.e2ew
+*.pt.zst
+*.safetensors
+*.bin
+*.onnx
+*.pkl
+*.pickle
+checkpoints/
+weights/
+ckpts/
+
+# --- Game-derived data, binaries & SpireHost build outputs (NEVER commit) ---
+catalog.json
+*catalog*.json
+vocab.json
+fair-localization-*.json
+*.dll
+*.exe
+*.so
+*.dylib
+*.pck
+*.pdb
+*.nupkg
+*.spob
+host/out/
+host/game/
+host/bin/
+host/obj/
+mod/**/bin/
+mod/**/obj/
+mod/bin/
+mod/obj/
+# dotnet/NuGet state written under a redirected HOME during local mod builds
+.nuget/
+.local/
+third_party/spirenet/
+
+# --- Steam Workshop local staging & concrete VDF files (NEVER commit) ---
+workshop-workspace/
+workshop_dist/
+staging/
+*.vdf
+!*.vdf.template
+mod_id.txt
+
+# --- Training outputs, traces, datasets & runtime artifacts ---
+g4_outputs/
+outputs/
+runs/
+datasets/
+shards/
+trajs/
+*.jsonl
+*.jsonl.zst
+*.zst
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.log
+*.pid
+g4_session.txt
+dumps/
+wandb/
+.wandb/
+mlruns/
+
+# --- Secrets & local environment overrides ---
+.env
+.env.*
+!.env.example
+configs/*.env
+!configs/paths.example.env
+*.key
+*.pem
+credentials*.json
+*token*.json
+
+# --- Python & tooling caches ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# --- OS & editor files ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

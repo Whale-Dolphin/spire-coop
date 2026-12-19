@@ -1,0 +1,572 @@
+// SimMpM1Runtime.cs -- unified multiplayer M1 runtime inside SpireMentor.
+//
+// Owns:
+//   - Fail-closed ClientObsEncoder (vocab.json / catalog.json + sts2.dll SHA-256).
+//   - Single loopback TCP InferenceClient to 127.0.0.1:<mp_m1_port> (default 19042),
+//     shared by AI partner decisions (mode="partner") and local advisor queries (mode="advisor").
+//   - PartnerBrainController + ClientObsStateProvider + SyncedActionDispatcher + PartnerChoiceResolver.
+//   - Throttled background reconnect when :19042 is not yet started or restarts (never blocks main thread,
+//     never falls back to old SimAiPartnerBrain or :9002 graft).
+//
+// Solo isolation:
+//   - Every tick and event handler exits immediately when !SimMp.IsMultiplayer.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.TreasureRelicPicking;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Runs;
+using Sts2AiMp.Core.Config;
+using Sts2AiMp.Core.Coordination;
+using Sts2AiMp.Core.Protocol;
+using Sts2AiMp.Mod.Encoding;
+using Sts2AiMp.Mod.Entry;
+using Sts2AiMp.Mod.Execution;
+using Sts2AiMp.Mod.Patches;
+using Sts2AiMp.Mod.Transport;
+
+namespace SpireMentor;
+
+internal static class SimMpM1Runtime
+{
+    private static readonly TimeSpan ReconnectInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(3);
+
+    private static bool _installed;
+    private static bool _eventsWired;
+    private static string _modDir = ".";
+    private static ModSettings _settings = new();
+    private static InferenceClient? _client;
+    private static ClientObsEncoder? _encoder;
+    private static ClientObsStateProvider? _stateProvider;
+    private static SyncedActionDispatcher? _dispatcher;
+    private static PartnerChoiceResolver? _choiceResolver;
+    private static ClientDecisionBuilder? _builder;
+    private static LocalAdvisorPromptTracker? _localPromptTracker;
+    private static ClientDecisionBuilder? _localAdvisorBuilder;
+    private static PartnerBrainController? _controller;
+    private static RunState? _configuredRun;
+    private static TreasureRoomRelicSynchronizer? _subscribedTreasureSync;
+
+    private static int _connecting;
+    private static DateTime _lastConnectAttemptUtc = DateTime.MinValue;
+    private static string? _lastLoggedConnectError;
+
+    public static bool Enabled => SimConfig.Instance.MpM1Enabled;
+    public static bool IsInstalled => _installed;
+    public static bool IsConnected => _client is { IsConnected: true };
+    public static bool IsReady => _installed && Enabled && _encoder != null && IsConnected;
+    public static string? LoadError { get; private set; }
+    public static string? LastConnectError { get; private set; }
+    public static int EpisodeId => _controller?.EpisodeId ?? 1;
+
+    internal static ModSettings Settings => _settings;
+    internal static InferenceClient? Client => _client;
+    internal static ClientObsEncoder? Encoder => _encoder;
+    internal static ClientObsStateProvider? StateProvider => _stateProvider;
+    internal static ClientDecisionBuilder? Builder => _builder;
+    internal static LocalAdvisorPromptTracker? LocalPromptTracker => _localPromptTracker;
+    internal static ClientDecisionBuilder? LocalAdvisorBuilder => _localAdvisorBuilder;
+    internal static PartnerChoiceResolver? ChoiceResolver => _choiceResolver;
+    internal static PartnerBrainController? Controller => _controller;
+
+    public static void Install(Harmony harmony)
+    {
+        if (_installed)
+        {
+            return;
+        }
+        if (!Enabled)
+        {
+            Logger.Log("[MpM1] Disabled by config (mp_m1_enabled=false).");
+            return;
+        }
+
+        _installed = true;
+        _modDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? ".";
+        _settings = BuildModSettings(SimConfig.Instance);
+
+        Logger.Log($"[MpM1] Installing unified multiplayer M1 runtime (port={_settings.ServerPort}, comm={_settings.CommMode}, wait={_settings.EnableWait}, reset_flags={_settings.ResetFlags}).");
+
+        MpSyncObserverPatches.Install(harmony);
+
+        _client = new InferenceClient(_settings.ServerPort);
+        _stateProvider = new ClientObsStateProvider(
+            IsAnyPartnerPotionQueued,
+            seat => _choiceResolver?.HasOpenRewardScreen(seat) ?? false);
+        _dispatcher = new SyncedActionDispatcher();
+        _choiceResolver = new PartnerChoiceResolver(_dispatcher, _stateProvider);
+        _builder = new ClientDecisionBuilder(_choiceResolver);
+        _localPromptTracker = new LocalAdvisorPromptTracker(_stateProvider, _choiceResolver);
+        _localAdvisorBuilder = new ClientDecisionBuilder(_localPromptTracker);
+        _controller = new PartnerBrainController(
+            _client,
+            _stateProvider,
+            _builder,
+            _dispatcher,
+            _choiceResolver,
+            _settings);
+
+        WireEvents();
+        TryLoadEncoder();
+        if (_encoder != null)
+        {
+            // Off the main thread; the reconnect below fails until the server
+            // has loaded its model, then the 2 s background retry connects.
+            MpM1ServerProcess.Start(SimConfig.Instance.MpM1Server, _settings.ServerPort);
+            TriggerReconnectIfNeeded(force: true);
+        }
+    }
+
+    public static void TickMainThread()
+    {
+        if (!_installed || !Enabled || !SimMp.IsMultiplayer || _controller == null)
+        {
+            return;
+        }
+
+        RunState? run = RunManager.Instance?.DebugOnlyGetState();
+        if (run != null && !ReferenceEquals(run, _configuredRun))
+        {
+            ConfigureControllerForRun(run);
+        }
+
+        if (_encoder != null && _client != null && !_client.IsConnected)
+        {
+            TriggerReconnectIfNeeded(force: false);
+            return;
+        }
+
+        _controller.TickMainThread();
+    }
+
+    public static void EnsureRunConfigured(RunState run)
+    {
+        if (_installed && Enabled && !ReferenceEquals(run, _configuredRun))
+        {
+            ConfigureControllerForRun(run);
+        }
+    }
+
+    public static bool TriggerPartnerGo() => _controller?.TriggerPartnerGo() ?? false;
+
+    public static string DescribeUnavailableReason()
+    {
+        if (!Enabled)
+        {
+            return "M1 disabled (mp_m1_enabled=false)";
+        }
+        if (!string.IsNullOrEmpty(LoadError))
+        {
+            return LoadError;
+        }
+        if (!IsConnected)
+        {
+            string port = $"127.0.0.1:{_settings.ServerPort}";
+            return string.IsNullOrEmpty(LastConnectError)
+                ? $"M1 not connected ({port})"
+                : $"M1 not connected ({port}): {LastConnectError}";
+        }
+        return "";
+    }
+
+    public static void Shutdown()
+    {
+        SimMpM1Advisor.Instance.CancelInflight();
+        MpAdviceSyncManager.Instance.OnRunEnded();
+        if (_subscribedTreasureSync != null)
+        {
+            _subscribedTreasureSync.RelicsAwarded -= OnTreasureRelicsAwarded;
+            _subscribedTreasureSync = null;
+        }
+        _client?.Dispose();
+        _client = null;
+        _configuredRun = null;
+        _installed = false;
+    }
+
+    private static ModSettings BuildModSettings(SimConfig cfg) => new()
+    {
+        ServerPort = cfg.MpM1Port,
+        VocabDir = cfg.MpM1VocabDir,
+        CommMode = cfg.MpM1CommMode,
+        EnableWait = cfg.MpM1EnableWait,
+        ResetFlags = cfg.MpM1ResetFlags,
+        L3SelfCheck = cfg.MpM1L3SelfCheck,
+        FrameDumpDir = cfg.MpM1FrameDumpDir,
+        InferenceTimeoutMs = cfg.MpM1InferenceTimeoutMs,
+        HumanFirstWaitSeconds = cfg.MpM1HumanFirstWaitS,
+        GlobalWait = cfg.MpM1GlobalWait,
+    };
+
+    private static string ResolveVocabDir()
+    {
+        if (!string.IsNullOrWhiteSpace(_settings.VocabDir))
+        {
+            return _settings.VocabDir;
+        }
+        string[] candidates =
+        {
+            Path.Combine(_modDir, "vocab"),
+            Path.Combine(SimAdvisorProcess.AppDataDir(), "vocab"),
+        };
+        foreach (string dir in candidates)
+        {
+            if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, "vocab.json")))
+            {
+                return dir;
+            }
+        }
+        return candidates[0];
+    }
+
+    private static void TryLoadEncoder()
+    {
+        string vocabDir = ResolveVocabDir();
+        if (!Directory.Exists(vocabDir) || !File.Exists(Path.Combine(vocabDir, "vocab.json")))
+        {
+            LoadError = $"M1 vocab.json missing (set mp_m1_vocab_dir in SpireMentor.conf; checked '{vocabDir}')";
+            ModLog.Warn(LoadError);
+            return;
+        }
+        try
+        {
+            ClientObsEncoder encoder = ClientObsEncoder.Load(vocabDir, _stateProvider!, _settings.ResetFlags);
+            _encoder = encoder;
+            _controller!.AttachEncoder(encoder);
+            LoadError = null;
+            ModLog.Info($"Loaded ObsEncoder vocab_hash={encoder.VocabHash} catalog_hash={encoder.CatalogHash} sts2_sha256={encoder.LiveSts2Sha256}");
+        }
+        catch (Exception ex)
+        {
+            LoadError = $"M1 vocab/build mismatch: {ex.Message}";
+            ModLog.Error($"Fail-closed ObsEncoder load error: {ex}");
+        }
+    }
+
+    private static void TriggerReconnectIfNeeded(bool force)
+    {
+        if (_encoder == null || _client == null || _client.IsConnected)
+        {
+            return;
+        }
+        DateTime now = DateTime.UtcNow;
+        if (!force && (now - _lastConnectAttemptUtc) < ReconnectInterval)
+        {
+            return;
+        }
+        if (Interlocked.CompareExchange(ref _connecting, 1, 0) != 0)
+        {
+            return;
+        }
+        _lastConnectAttemptUtc = now;
+
+        string role = RunManager.Instance?.NetService?.Type == NetGameType.Client ? "client" : "host";
+        var hello = new HelloMessage
+        {
+            ProtocolVersion = 1,
+            SchemaVersion = 1,
+            VocabHash = _encoder.VocabHash,
+            CatalogHash = _encoder.CatalogHash,
+            Sts2Sha256 = _encoder.LiveSts2Sha256,
+            GameVersion = _encoder.Vocab.GameVersion,
+            ResetFlags = _encoder.ResetFlags,
+            ClientRole = role,
+        };
+        TaskHelper.RunSafely(ConnectAsync(hello));
+    }
+
+    private static async Task ConnectAsync(HelloMessage hello)
+    {
+        try
+        {
+            if (_client == null)
+            {
+                return;
+            }
+            HelloAckMessage ack = await _client
+                .ConnectAndHandshakeAsync(hello, ConnectTimeout)
+                .ConfigureAwait(false);
+            LastConnectError = null;
+            _lastLoggedConnectError = null;
+            ModLog.Info($"Connected to M1 server 127.0.0.1:{_client.Port} (format={ack.ModelFormat}, device={ack.Device}, wait={ack.SupportsWait}, comm={ack.SupportsComm})");
+            MpAdviceSyncManager.Instance.NotifyHostServerState(connected: true, globalSupported: ack.GlobalActions);
+        }
+        catch (Exception ex)
+        {
+            LastConnectError = ex.Message;
+            if (!string.Equals(_lastLoggedConnectError, ex.Message, StringComparison.Ordinal))
+            {
+                _lastLoggedConnectError = ex.Message;
+                ModLog.Warn($"Could not connect to M1 server 127.0.0.1:{_settings.ServerPort} ({ex.Message}). Retrying in background...");
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _connecting, 0);
+        }
+    }
+
+    private static void ConfigureControllerForRun(RunState run)
+    {
+        _configuredRun = run;
+        if (_subscribedTreasureSync != null)
+        {
+            _subscribedTreasureSync.RelicsAwarded -= OnTreasureRelicsAwarded;
+            _subscribedTreasureSync = null;
+        }
+        if (RunManager.Instance?.TreasureRoomRelicSynchronizer is { } ts)
+        {
+            _subscribedTreasureSync = ts;
+            _subscribedTreasureSync.RelicsAwarded += OnTreasureRelicsAwarded;
+        }
+
+        MpSyncObserverPatches.ResetForNewRun();
+        _localPromptTracker?.ResetForNewRun();
+
+        int n = run.Players.Count;
+        var modes = new SeatControlMode[n];
+        var peers = new List<IVirtualPartnerPeer>();
+        for (int s = 0; s < n; s++)
+        {
+            ulong netId = run.Players[s].NetId;
+            SimAiPartner? partner = SimAiPartner.All.FirstOrDefault(p => p.NetId == netId);
+            if (partner != null)
+            {
+                partner.SeatIndex = s;
+                modes[s] = SeatControlMode.AiPartner;
+                peers.Add(partner);
+            }
+            else
+            {
+                modes[s] = SeatControlMode.Human;
+            }
+        }
+        _controller?.ConfigureSession(modes, peers);
+        MpAdviceSyncManager.Instance.OnRunStarted(run);
+        ModLog.Info($"Configured M1 controller for {n}-seat run ({peers.Count} AI partner(s)).");
+    }
+
+    private static void WireEvents()
+    {
+        if (_eventsWired)
+        {
+            return;
+        }
+        _eventsWired = true;
+
+        MpSyncObserverPatches.OnCombatSyncStarted += () =>
+        {
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run == null || _dispatcher == null)
+            {
+                return;
+            }
+            foreach (SimAiPartner p in SimAiPartner.All)
+            {
+                Player? owner = run.Players.FirstOrDefault(pl => pl.NetId == p.NetId);
+                if (owner != null && p.Joined)
+                {
+                    _dispatcher.SendCombatSync(p, owner);
+                }
+            }
+        };
+
+        MpSyncObserverPatches.OnHostReadyForEnemyTurn += () =>
+        {
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run == null || _dispatcher == null)
+            {
+                return;
+            }
+            foreach (SimAiPartner p in SimAiPartner.All)
+            {
+                Player? owner = run.Players.FirstOrDefault(pl => pl.NetId == p.NetId);
+                if (owner != null && p.Joined)
+                {
+                    _dispatcher.SendReadyForEnemyTurn(p, owner);
+                }
+            }
+        };
+
+        MpSyncObserverPatches.OnRemoteChoiceAwaited += (player, choiceId) =>
+        {
+            if (!SimAiPartner.IsPartner(player.NetId))
+            {
+                return;
+            }
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            int seat = SeatOfPlayer(run, player);
+            if (run != null && seat >= 0)
+            {
+                _choiceResolver?.OnRemoteChoiceAwaited(player, choiceId, seat, run, _controller?.Encoder?.RunContext);
+            }
+        };
+
+        MpSyncObserverPatches.OnRewardsSetBegun += set =>
+        {
+            if (set.Player == null)
+            {
+                return;
+            }
+            if (!SimAiPartner.IsPartner(set.Player.NetId))
+            {
+                _localPromptTracker?.OnRewardsSetBegun(set);
+                return;
+            }
+            int seat = SeatOfPlayer(RunManager.Instance?.DebugOnlyGetState(), set.Player);
+            if (seat >= 0)
+            {
+                _choiceResolver?.OnRewardsSetBegun(set, seat);
+            }
+        };
+
+        MpSyncObserverPatches.OnBeforeLeavingRoom += rss =>
+        {
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run != null && _controller != null)
+            {
+                _choiceResolver?.OnBeforeLeavingRoom(rss, run, _controller.PeerForSeat);
+            }
+        };
+
+        MpSyncObserverPatches.OnBeforeLocalRestSiteExited += rss =>
+        {
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run != null && _controller != null)
+            {
+                _choiceResolver?.OnBeforeLocalRestSiteExited(rss, run, _controller.PeerForSeat);
+            }
+        };
+
+        MpSyncObserverPatches.OnBeforeLocalMerchantExited += ms =>
+        {
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run != null && _controller != null)
+            {
+                _choiceResolver?.OnBeforeLocalMerchantExited(ms, run, _controller.PeerForSeat);
+            }
+        };
+
+        // Record rest successes & treasure gold for ALL seats (both AI partners and local player advisor).
+        MpSyncObserverPatches.OnRestOptionTaskStarted += (player, task) =>
+        {
+            int seat = SeatOfPlayer(RunManager.Instance?.DebugOnlyGetState(), player);
+            if (seat >= 0)
+            {
+                TaskHelper.RunSafely(ObserveRestSuccessAsync(seat, task));
+            }
+        };
+
+        MpSyncObserverPatches.OnTreasureGoldTaskStarted += (player, task) =>
+        {
+            int seat = SeatOfPlayer(RunManager.Instance?.DebugOnlyGetState(), player);
+            if (seat >= 0)
+            {
+                TaskHelper.RunSafely(ObserveTreasureGoldAsync(seat, task));
+            }
+        };
+
+        CardSelectPromptCapture.OnCardSelectPromptCreated += captured =>
+            _localPromptTracker?.OnCardSelectPromptCreated(captured, _encoder?.RunContext);
+
+        CardSelectPromptCapture.OnBundlePromptCaptured += bundle =>
+            _localPromptTracker?.OnBundlePromptCaptured(bundle.Player, bundle.Bundles, bundle.CanSkip);
+
+        CardSelectPromptCapture.OnCrystalPlayMinigame += minigame =>
+        {
+            if (minigame.Owner == null)
+            {
+                return;
+            }
+            if (!SimAiPartner.IsPartner(minigame.Owner.NetId))
+            {
+                _localPromptTracker?.OnCrystalPlayMinigame(minigame);
+                return;
+            }
+            int seat = SeatOfPlayer(RunManager.Instance?.DebugOnlyGetState(), minigame.Owner);
+            if (seat >= 0)
+            {
+                _choiceResolver?.OnCrystalPlayMinigame(minigame, seat);
+            }
+        };
+
+        MpSyncObserverPatches.OnTeammateActionFinished += seat => _controller?.OnTeammateActed(seat);
+        MpSyncObserverPatches.OnSeatEndedTurn += seat => _controller?.OnSeatEndedTurn(seat);
+
+        CombatManager.Instance.CombatWon += room =>
+        {
+            if (SimMp.IsMultiplayer)
+            {
+                _stateProvider?.OnCombatWon(room);
+            }
+        };
+    }
+
+    private static bool IsAnyPartnerPotionQueued(PotionModel potion)
+    {
+        foreach (SimAiPartner p in SimAiPartner.All)
+        {
+            if (p.IsPotionQueued(potion))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int SeatOfPlayer(RunState? run, Player? player)
+    {
+        if (run == null || player == null)
+        {
+            return -1;
+        }
+        for (int i = 0; i < run.Players.Count; i++)
+        {
+            if (ReferenceEquals(run.Players[i], player) || run.Players[i].NetId == player.NetId)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static async Task ObserveRestSuccessAsync(int seat, Task<bool> task)
+    {
+        try
+        {
+            if (await task)
+            {
+                _stateProvider?.RecordRestSuccess(seat);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static async Task ObserveTreasureGoldAsync(int seat, Task<int> task)
+    {
+        try
+        {
+            int gold = await task;
+            _stateProvider?.RecordTreasureGold(seat, gold);
+        }
+        catch
+        {
+        }
+    }
+
+    private static void OnTreasureRelicsAwarded(List<RelicPickingResult> results, bool isFinished) =>
+        _stateProvider?.OnTreasureRelicsAwarded(results, isFinished);
+}

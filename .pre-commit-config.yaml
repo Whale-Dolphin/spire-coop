@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: spire-coop-repo-hygiene
+        name: Check spire-coop public repo hygiene (no weights, game data, >5MB files, or secrets)
+        entry: python3 scripts/check_repo_hygiene.py
+        language: system
+        pass_filenames: false
+        always_run: true

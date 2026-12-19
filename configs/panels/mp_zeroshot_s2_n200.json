@@ -1,0 +1,2059 @@
+{
+  "name": "mp_zeroshot_s2_n200_v1",
+  "n_seats": 2,
+  "ascension": 10,
+  "n_episodes": 200,
+  "rng_seed": 20261207,
+  "wire_int_band": [
+    1152921504606846976,
+    2305843009213693952
+  ],
+  "lineup_rule": "splitmix64(wire_int ^ (n_seats * 0x9E3779B97F4A7C15)), with replacement from 6 CHARS",
+  "disjointness_proof": {
+    "band_lo": 1152921504606846976,
+    "band_hi": 2305843009213693952,
+    "max_seed_wire_int_34pow12": 2386420683693101056,
+    "panel_min_wire_int": 1157909799616208147,
+    "panel_max_wire_int": 2303431283578790500,
+    "strictly_above_picks_panel_2pow60": true,
+    "strictly_below_34pow12": true,
+    "excluded_panel_files": [
+      "DEFECT-a10-blind1000.json(1000)",
+      "DEFECT-a10-dev1000.json(1000)",
+      "DEFECT-a10-dread1000.json(1000)",
+      "FOOL-a10-blind1000.json(1000)",
+      "FOOL-a10-dev1000.json(1000)",
+      "FOOL-a10-dread1000.json(1000)",
+      "GATE_A1_DEFECT_50.json(50)",
+      "GATE_A1_FOOL_200.json(200)",
+      "GATE_A1_IRONCLAD_50.json(50)",
+      "GATE_A1_NECROBINDER_50.json(50)",
+      "GATE_A1_REGENT_50.json(50)",
+      "GATE_A1_SILENT_50.json(50)",
+      "GATE_A1_SMOKE4_FOOL.json(4)",
+      "GATE_A2_DEFECT_200.json(200)",
+      "GATE_A2_FOOL_200.json(200)",
+      "GATE_A2_IRONCLAD_200.json(200)",
+      "GATE_A2_NECROBINDER_200.json(200)",
+      "GATE_A2_REGENT_200.json(200)",
+      "GATE_A2_SILENT_200.json(200)",
+      "IRONCLAD-a10-blind1000.json(1000)",
+      "IRONCLAD-a10-dev1000.json(1000)",
+      "IRONCLAD-a10-dread1000.json(1000)",
+      "NECROBINDER-a10-blind1000.json(1000)",
+      "NECROBINDER-a10-dev1000.json(1000)",
+      "NECROBINDER-a10-dread1000.json(1000)",
+      "REGENT-a10-blind1000.json(1000)",
+      "REGENT-a10-dev1000.json(1000)",
+      "REGENT-a10-dread1000.json(1000)",
+      "SILENT-a10-blind1000.json(1000)",
+      "SILENT-a10-dev1000.json(1000)",
+      "SILENT-a10-dread1000.json(1000)",
+      "picks_6x1000_panel.json(6000)"
+    ],
+    "excluded_unique_seeds": 20400,
+    "overlap_with_excluded": 0
+  },
+  "episodes": [
+    {
+      "idx": 0,
+      "seed": "XMTJ9GCER4PF",
+      "wire_int": 2220878086701185621,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 1,
+      "seed": "X04V2V25J3SP",
+      "wire_int": 2176148958717604471,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 2,
+      "seed": "RJFM9ADUPZXF",
+      "wire_int": 1792828635874601929,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 3,
+      "seed": "TMZ2J8FZ51K8",
+      "wire_int": 1940458901915799466,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 4,
+      "seed": "UQ3RTUPKJNJM",
+      "wire_int": 2015060946244379377,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 5,
+      "seed": "Q23JVLNK2VM7",
+      "wire_int": 1688876853187809349,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 6,
+      "seed": "MBG5QYUXMLND",
+      "wire_int": 1497655583855737825,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 7,
+      "seed": "P51ZT2WWEWT8",
+      "wire_int": 1624786363260473126,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 8,
+      "seed": "WW5PQW645JTU",
+      "wire_int": 2167942607169121826,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 9,
+      "seed": "J26TSDMTYVVN",
+      "wire_int": 1267941846065811828,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 10,
+      "seed": "J67MLKDZK6RZ",
+      "wire_int": 1276249053084110611,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 11,
+      "seed": "PEWENTE9DD7S",
+      "wire_int": 1645092401001315764,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 12,
+      "seed": "XGPB5JDME0PM",
+      "wire_int": 2210300622453047683,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 13,
+      "seed": "UTZ9P8RCAVK9",
+      "wire_int": 2023046775678795571,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 14,
+      "seed": "U70E2980UN6Q",
+      "wire_int": 1979763386572543324,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 15,
+      "seed": "YC7ZK9XSQ7V0",
+      "wire_int": 2271300492905068150,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 16,
+      "seed": "WFJAE9S41PXY",
+      "wire_int": 2137742489677588578,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 17,
+      "seed": "M3GYT21E9UYS",
+      "wire_int": 1481188888234673554,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 18,
+      "seed": "LGXGC1KSH5HU",
+      "wire_int": 1438718349027541306,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 19,
+      "seed": "NUQLH31P9HKC",
+      "wire_int": 1603450958462790126,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 20,
+      "seed": "WA2E69WPMQLZ",
+      "wire_int": 2126455852219763649,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 21,
+      "seed": "V109QBDB4W3P",
+      "wire_int": 2037558193560947237,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 22,
+      "seed": "HG2J1E336GE5",
+      "wire_int": 1226394038478510049,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 23,
+      "seed": "RSZFHST5GHGZ",
+      "wire_int": 1810426294522185013,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 24,
+      "seed": "RCMQN4V3L6HN",
+      "wire_int": 1780812702916690912,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 25,
+      "seed": "XRQY2ESBWP2T",
+      "wire_int": 2228978077733038747,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 26,
+      "seed": "HTTPR66ALRXR",
+      "wire_int": 1250630295910043675,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 27,
+      "seed": "M06X9E0W7BTW",
+      "wire_int": 1474385872344122616,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 28,
+      "seed": "P1ATQV0XH4RS",
+      "wire_int": 1617064473193733044,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 29,
+      "seed": "L8GKH963R7T2",
+      "wire_int": 1421298203839387692,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 30,
+      "seed": "R4GLA8U9EF6R",
+      "wire_int": 1763986328606133537,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 31,
+      "seed": "U1MCE8VXR7R5",
+      "wire_int": 1968649235039303627,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 32,
+      "seed": "YF7UJDHBDP6T",
+      "wire_int": 2277484650197034939,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 33,
+      "seed": "KAC5PVHFM783",
+      "wire_int": 1354970593175597479,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 34,
+      "seed": "N2VH8M3BRSQV",
+      "wire_int": 1550074919611156045,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 35,
+      "seed": "R1QF6KSXHSRH",
+      "wire_int": 1758269809154669251,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 36,
+      "seed": "QWMNXK9NU5PK",
+      "wire_int": 1747779582263137621,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 37,
+      "seed": "NB09FY0S9YUB",
+      "wire_int": 1566879624795643947,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 38,
+      "seed": "RHQBULAENB7N",
+      "wire_int": 1791293866353007744,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 39,
+      "seed": "KX5L1FBH2N3K",
+      "wire_int": 1397923116558426513,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 40,
+      "seed": "LUA3DRMF7S2D",
+      "wire_int": 1462192699581857217,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 41,
+      "seed": "JVSEMEGHB7TF",
+      "wire_int": 1324870908646653737,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 42,
+      "seed": "X9519BLYTTLT",
+      "wire_int": 2194739413978843335,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 43,
+      "seed": "U3SNC837QU5Y",
+      "wire_int": 1973099327190195402,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 44,
+      "seed": "J6MJRSNSFKJE",
+      "wire_int": 1277094007430930070,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 45,
+      "seed": "TDTSGXUBEB1W",
+      "wire_int": 1923622368025867084,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 46,
+      "seed": "JCNCGMSWPGUE",
+      "wire_int": 1289529795937850782,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 47,
+      "seed": "VZVVPBP46RJE",
+      "wire_int": 2105414738280908518,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 48,
+      "seed": "LUXTPKVDQUF4",
+      "wire_int": 1463511131809827042,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 49,
+      "seed": "MCMB70111US3",
+      "wire_int": 1500033317738742303,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 50,
+      "seed": "XFSNU6QDR3QH",
+      "wire_int": 2208439229399176293,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 51,
+      "seed": "TUXML13YPYRT",
+      "wire_int": 1954822135980129477,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 52,
+      "seed": "P8W9GAJS9TJ7",
+      "wire_int": 1632696864309975423,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 53,
+      "seed": "T795P21RRYVF",
+      "wire_int": 1910106015616242017,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 54,
+      "seed": "UPCMUC6370Q2",
+      "wire_int": 2013535905261836506,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 55,
+      "seed": "MDTXTLL449LS",
+      "wire_int": 1502498795557967814,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 56,
+      "seed": "UGXQKMGRX8LC",
+      "wire_int": 2000243782905490076,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 57,
+      "seed": "M0GSVGLX30RY",
+      "wire_int": 1474985167768749306,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 58,
+      "seed": "RYAQEAVTCB80",
+      "wire_int": 1821431960191243756,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 59,
+      "seed": "KWPEVF75F35S",
+      "wire_int": 1396942400367249080,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 60,
+      "seed": "YR8RTWV9GBGW",
+      "wire_int": 2298184286863167642,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 61,
+      "seed": "LZSK8TMTEJHR",
+      "wire_int": 1473514373428058403,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 62,
+      "seed": "NV7XNZYWM2A0",
+      "wire_int": 1604503101451963556,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 63,
+      "seed": "LAHBKH9ZX972",
+      "wire_int": 1425473507570803964,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 64,
+      "seed": "GNJ3N23U3MAN",
+      "wire_int": 1169537230826522486,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 65,
+      "seed": "KXEZ74CJFHHN",
+      "wire_int": 1398493083008618036,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 66,
+      "seed": "HX2ZLFEJUHNQ",
+      "wire_int": 1257387491707138120,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 67,
+      "seed": "MFZW3KG4DJ3R",
+      "wire_int": 1506988804942195247,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 68,
+      "seed": "LDMQZKQW3JZC",
+      "wire_int": 1431933463217756782,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 69,
+      "seed": "KJUE6SXKTZ5F",
+      "wire_int": 1372472262347824549,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 70,
+      "seed": "JNL4WV3B7N32",
+      "wire_int": 1310038599755985864,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 71,
+      "seed": "PD76CCWGQK9L",
+      "wire_int": 1641616698393580946,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 72,
+      "seed": "GPR9AUXY0EQY",
+      "wire_int": 1172036753455501672,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 73,
+      "seed": "GWD0M4NWADRT",
+      "wire_int": 1185743261945924497,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 74,
+      "seed": "SHLQ1FM12JG2",
+      "wire_int": 1861261631967901546,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 75,
+      "seed": "GH3AY6SY7AJG",
+      "wire_int": 1158317620185284884,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 76,
+      "seed": "JSFJ1S362WBK",
+      "wire_int": 1318015999104625105,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 77,
+      "seed": "S8NQJFA26GAN",
+      "wire_int": 1842804558565550330,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 78,
+      "seed": "QF5E28GGC7DK",
+      "wire_int": 1715826617856138697,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 79,
+      "seed": "TFDQU85LNSF0",
+      "wire_int": 1926898107764490998,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 80,
+      "seed": "MS1Y6XSC2CCW",
+      "wire_int": 1527757764628445110,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 81,
+      "seed": "TB90UQFAR618",
+      "wire_int": 1918354894881424394,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 82,
+      "seed": "VKV5QKP200W3",
+      "wire_int": 2076470655549202623,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 83,
+      "seed": "TJLFLMCNP0TZ",
+      "wire_int": 1933499788047278095,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 84,
+      "seed": "XBJ7B5UTJTMK",
+      "wire_int": 2199668301290678089,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 85,
+      "seed": "STE1CH7KEJE2",
+      "wire_int": 1881500614526978022,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 86,
+      "seed": "UTT3AB3TFB05",
+      "wire_int": 2022671079810269561,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 87,
+      "seed": "VQN19RQLFPNL",
+      "wire_int": 2086359603683196372,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 88,
+      "seed": "NCGKXX0SHPXM",
+      "wire_int": 1569934171202118135,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 89,
+      "seed": "V6WPP3U7BVY1",
+      "wire_int": 2049726529023584061,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 90,
+      "seed": "N8X4PNXBRMN7",
+      "wire_int": 1562560195467526559,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 91,
+      "seed": "MUUVW9JLURVL",
+      "wire_int": 1533521747782495602,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 92,
+      "seed": "H305CRMUUGUN",
+      "wire_int": 1199413073971247758,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 93,
+      "seed": "H6RGP3L9X6KD",
+      "wire_int": 1207144319485977203,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 94,
+      "seed": "TKCTP57NUDZW",
+      "wire_int": 1935099992012279316,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 95,
+      "seed": "WDYA4KZA48F1",
+      "wire_int": 2134463262608908223,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 96,
+      "seed": "T0ZBPBKN8KTZ",
+      "wire_int": 1897123308644033219,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 97,
+      "seed": "W73Z1ZF669KP",
+      "wire_int": 2120357139788243057,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 98,
+      "seed": "SSUVRWC0F22P",
+      "wire_int": 1880336979988802267,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 99,
+      "seed": "TL6AEUEN6Z75",
+      "wire_int": 1936769272450912839,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 100,
+      "seed": "KK96E947ZWG6",
+      "wire_int": 1373369123570648662,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 101,
+      "seed": "V7TTN14KGWAU",
+      "wire_int": 2051615842287787864,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 102,
+      "seed": "WMJ3UQ6EHEG0",
+      "wire_int": 2150117013248854016,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 103,
+      "seed": "URXACD4NGE7Z",
+      "wire_int": 2018797801005656039,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 104,
+      "seed": "V5WWHUXV3743",
+      "wire_int": 2047674375472232943,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 105,
+      "seed": "HY2T06P5KZF3",
+      "wire_int": 1259440090718736845,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 106,
+      "seed": "UZKUHAR404GH",
+      "wire_int": 2034616622327012001,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 107,
+      "seed": "QCGNUR6TL84P",
+      "wire_int": 1710317049295069199,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 108,
+      "seed": "WBEGE2VQPNP7",
+      "wire_int": 2129252814803978309,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 109,
+      "seed": "TX4UF9WQPYZX",
+      "wire_int": 1959388161952699193,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 110,
+      "seed": "YBRK316XBZPA",
+      "wire_int": 2270303166044413540,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 111,
+      "seed": "S6MEULVFQGCM",
+      "wire_int": 1838597761964491837,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 112,
+      "seed": "K7PAL9GKWA84",
+      "wire_int": 1349454087297502108,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 113,
+      "seed": "QRA699T5P9F8",
+      "wire_int": 1736760063703109714,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 114,
+      "seed": "QKZYP9D3R5NS",
+      "wire_int": 1725817453342114674,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 115,
+      "seed": "TJPW7FKED7KC",
+      "wire_int": 1933708034168744598,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 116,
+      "seed": "RLKE579V077L",
+      "wire_int": 1797187543887299022,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 117,
+      "seed": "LL52477DTCXP",
+      "wire_int": 1445371805637013293,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 118,
+      "seed": "USVN8S988P53",
+      "wire_int": 2020761984498262761,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 119,
+      "seed": "STWRQ0UDNR3D",
+      "wire_int": 1882515550429933655,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 120,
+      "seed": "N1H0GKUWH0CE",
+      "wire_int": 1547251997705638862,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 121,
+      "seed": "KVLLKDB3QQ9P",
+      "wire_int": 1394706058254656185,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 122,
+      "seed": "KGGMEGVBF36U",
+      "wire_int": 1367627808120530876,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 123,
+      "seed": "NELTLNY1SBW1",
+      "wire_int": 1574319490793316361,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 124,
+      "seed": "NSAPYWSN3F64",
+      "wire_int": 1598478353131936836,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 125,
+      "seed": "QDLBEA872P3N",
+      "wire_int": 1712603892851726680,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 126,
+      "seed": "HW5V5QL2TY4N",
+      "wire_int": 1255497348059954326,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 127,
+      "seed": "H81QYZMKZ3DZ",
+      "wire_int": 1209830672632098303,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 128,
+      "seed": "KTPGAY15CXG7",
+      "wire_int": 1390751866738204147,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 129,
+      "seed": "JL8QTPL7TPL6",
+      "wire_int": 1305216790141734418,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 130,
+      "seed": "MYK4VGK7Q4GH",
+      "wire_int": 1541188119334376017,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 131,
+      "seed": "GGWLKMUJMMLF",
+      "wire_int": 1157909799616208147,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 132,
+      "seed": "K0F9KNREKPDQ",
+      "wire_int": 1334515889243974342,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 133,
+      "seed": "HZCDQR65KMY3",
+      "wire_int": 1262087926425064575,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 134,
+      "seed": "LQ290GBC254G",
+      "wire_int": 1453459470221540188,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 135,
+      "seed": "RC5N55WFFRDY",
+      "wire_int": 1779836768153766438,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 136,
+      "seed": "GW3XLVH7DAGU",
+      "wire_int": 1185191437468273180,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 137,
+      "seed": "J5NBNJB6U7NV",
+      "wire_int": 1275077675657797573,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 138,
+      "seed": "MTMHBZS64F3W",
+      "wire_int": 1531009961027684032,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 139,
+      "seed": "QFN7PYEYV8Z8",
+      "wire_int": 1716847446172673842,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 140,
+      "seed": "WFGLGB3GHGBL",
+      "wire_int": 2137639020739055090,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 141,
+      "seed": "J38EKQHV34XU",
+      "wire_int": 1270104091633800786,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 142,
+      "seed": "N4P525LXDVA4",
+      "wire_int": 1553817604577506788,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 143,
+      "seed": "VU5VN48M6PMJ",
+      "wire_int": 2093635577688417592,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 144,
+      "seed": "SGN0JSVZPX8Y",
+      "wire_int": 1859276739442544532,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 145,
+      "seed": "MVKX3ASBPEPS",
+      "wire_int": 1535041827955064456,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 146,
+      "seed": "PRDE0M33VLVN",
+      "wire_int": 1666767202129243768,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 147,
+      "seed": "JUPLAQ1X1PS8",
+      "wire_int": 1322634531705719280,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 148,
+      "seed": "UGQ66988PYPY",
+      "wire_int": 1999785917938144166,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 149,
+      "seed": "PRG6WMJYAY5Q",
+      "wire_int": 1666936643176359698,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 150,
+      "seed": "NDV2XVL0WWQX",
+      "wire_int": 1572757509150632439,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 151,
+      "seed": "LSX6WBAMHLAD",
+      "wire_int": 1459345229081853449,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 152,
+      "seed": "NKNRHLRJEXFT",
+      "wire_int": 1584759081005899845,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 153,
+      "seed": "XFSUZ2JL9Z0Z",
+      "wire_int": 2208450200336285549,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 154,
+      "seed": "N39C4PZXKYKS",
+      "wire_int": 1550915822926130696,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 155,
+      "seed": "X8W1VLEG5XU1",
+      "wire_int": 2194194025119334045,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 156,
+      "seed": "VQ5VYCNCUE4Y",
+      "wire_int": 2085378604889037888,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 157,
+      "seed": "TTKLXH0F59ZV",
+      "wire_int": 1952027970832931707,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 158,
+      "seed": "TRUXT0PM2W6J",
+      "wire_int": 1948465076690526742,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 159,
+      "seed": "UHABKHRG3CUG",
+      "wire_int": 2001009882707268976,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 160,
+      "seed": "Y53LHY3QTE7U",
+      "wire_int": 2256583694543882234,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 161,
+      "seed": "ND1EQ3CJ1W6G",
+      "wire_int": 1571078454711094588,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 162,
+      "seed": "KA0QKB2EN51A",
+      "wire_int": 1354275680763881936,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 163,
+      "seed": "QL355MWPLN26",
+      "wire_int": 1726011178794050098,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 164,
+      "seed": "YHJCEYKNWGLJ",
+      "wire_int": 2282252539287221674,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 165,
+      "seed": "HL7NLGUZFD9T",
+      "wire_int": 1234963279843788425,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 166,
+      "seed": "M4D2L4F23GTW",
+      "wire_int": 1483017177239254924,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 167,
+      "seed": "KUNE07R7JUBZ",
+      "wire_int": 1392751393151430887,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 168,
+      "seed": "MQZBEUJ3YQKW",
+      "wire_int": 1525534866394920308,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 169,
+      "seed": "N7F0AYLVAXYD",
+      "wire_int": 1559516534821762793,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 170,
+      "seed": "XWB6E9MNM34H",
+      "wire_int": 2238464837299171725,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 171,
+      "seed": "VUA5N22RZTYT",
+      "wire_int": 2093896300242722591,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 172,
+      "seed": "L77499K6S566",
+      "wire_int": 1418660166649760950,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 173,
+      "seed": "K3NGALD1RQFR",
+      "wire_int": 1341146065650732655,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 174,
+      "seed": "V5CR5DVJ01RQ",
+      "wire_int": 2046571887074949486,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 175,
+      "seed": "NZFLB1RYXED0",
+      "wire_int": 1613226077171819338,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 176,
+      "seed": "X1SVUFSTNY26",
+      "wire_int": 2179550455412407850,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 177,
+      "seed": "R96SECALRJYJ",
+      "wire_int": 1773711977682114146,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 178,
+      "seed": "N25T9KZ4MYC9",
+      "wire_int": 1548635620511108841,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 179,
+      "seed": "SQ606FSTN1TZ",
+      "wire_int": 1874819642173311387,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 180,
+      "seed": "L67DM39H0VDC",
+      "wire_int": 1416612481611572010,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 181,
+      "seed": "YTT60979HUXW",
+      "wire_int": 2303431283578790500,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 182,
+      "seed": "JCK3NLF2R670",
+      "wire_int": 1289331885872563022,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 183,
+      "seed": "VD0X0CVL18CU",
+      "wire_int": 2062368755798823996,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 184,
+      "seed": "YPW1MW7H9MCY",
+      "wire_int": 2295348130012939588,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 185,
+      "seed": "TT6P54401BGZ",
+      "wire_int": 1951242621780662389,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "FOOL"
+      ]
+    },
+    {
+      "idx": 186,
+      "seed": "MVPEXJ2MXH9P",
+      "wire_int": 1535255819365217045,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 187,
+      "seed": "S0525N58S3AU",
+      "wire_int": 1825217387981825516,
+      "n_seats": 2,
+      "lineup": [
+        "IRONCLAD",
+        "NECROBINDER"
+      ]
+    },
+    {
+      "idx": 188,
+      "seed": "GTPC6LGBUZ5G",
+      "wire_int": 1180177964707614030,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 189,
+      "seed": "K0J20K3U7NKP",
+      "wire_int": 1334684536105530253,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 190,
+      "seed": "KYSJXFYMG94M",
+      "wire_int": 1401260556233301073,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 191,
+      "seed": "RP9N9B98Q9F7",
+      "wire_int": 1802788009818553929,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 192,
+      "seed": "HEB263ZUXD2Z",
+      "wire_int": 1222783410224162353,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 193,
+      "seed": "MTAJ947SBP8G",
+      "wire_int": 1530343709218867668,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 194,
+      "seed": "VTM45EK9VN4C",
+      "wire_int": 2092497150006746436,
+      "n_seats": 2,
+      "lineup": [
+        "NECROBINDER",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 195,
+      "seed": "LWQSWXEU3CLL",
+      "wire_int": 1467213468113450436,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "SILENT"
+      ]
+    },
+    {
+      "idx": 196,
+      "seed": "WLUBSV7ACAJJ",
+      "wire_int": 2148673994490908862,
+      "n_seats": 2,
+      "lineup": [
+        "REGENT",
+        "DEFECT"
+      ]
+    },
+    {
+      "idx": 197,
+      "seed": "N3H4SJ3E6YDX",
+      "wire_int": 1551388418920412745,
+      "n_seats": 2,
+      "lineup": [
+        "FOOL",
+        "REGENT"
+      ]
+    },
+    {
+      "idx": 198,
+      "seed": "PNSSZCS9HJ0K",
+      "wire_int": 1661386539719760051,
+      "n_seats": 2,
+      "lineup": [
+        "SILENT",
+        "IRONCLAD"
+      ]
+    },
+    {
+      "idx": 199,
+      "seed": "WFGCRJX1NSJ5",
+      "wire_int": 2137625219163953265,
+      "n_seats": 2,
+      "lineup": [
+        "DEFECT",
+        "NECROBINDER"
+      ]
+    }
+  ]
+}

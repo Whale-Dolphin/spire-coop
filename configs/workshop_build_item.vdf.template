@@ -1,0 +1,46 @@
+// Steam Workshop item build configuration template for Slay the Spire 2 (AppID 2868840).
+//
+// USAGE:
+//   1. Copy this file OUTSIDE the git repository (or to a git-ignored *.vdf path).
+//   2. Replace all <PLACEHOLDER> values with your actual local staging paths and item metadata.
+//   3. Stage content first with:
+//        scripts/package_workshop.sh --dll <Mod.dll> --manifest <Mod.json> --out-dir "$HOME/sts2_workshop_dist"
+//   4. Dry-run verify the staged folder contains NO .pt weights, NO game/BaseLib DLLs,
+//      NO vocab.json/catalog.json, and NO personal paths.
+//   5. Upload via steamcmd (only after explicit user sign-off):
+//        steamcmd +login <steam_user> +workshop_build_item <path/to/workshop_build_item.vdf> +quit
+//      Alternatively, Mega Crit's official `sts2-mod-uploader` uses `workshop.json` + `content/`
+//      + `image.png` + `mod_id.txt` (see docs/WORKSHOP_RELEASE.md).
+//
+// REQUIRED WORKSHOP DEPENDENCY (set on the Steam Workshop item web page -> "Add/Remove Required Items",
+// or in `workshop.json` when using sts2-mod-uploader):
+//   - BaseLib (by Alchyr): Steam Workshop ID 3737335127 (min_version >= 3.4.7)
+//   - NEVER bundle BaseLib.dll or BaseLib.pck inside contentfolder!
+//
+// VISIBILITY VALUES:
+//   "0" = Public
+//   "1" = Friends Only
+//   "2" = Hidden / Private (RECOMMENDED for first upload & verification before going public)
+//   "3" = Unlisted
+
+"workshopitem"
+{
+	"appid"            "2868840"
+	// Use "0" for the very first upload (Steam creates a new Workshop item and writes back the ID).
+	// For all subsequent updates, replace "0" with your assigned PublishedFileId.
+	"publishedfileid"  "0"
+	// Point to the `content` directory produced by `scripts/package_workshop.sh`
+	// (e.g. /path/to/sts2_workshop_dist/content). Must contain ONLY <ModName>/{.dll,.json,.conf.template,NOTICE.txt,LICENSE.txt}.
+	"contentfolder"    "<PATH_TO_STAGED_CONTENT_DIR>"
+	// Preview image must be PNG/JPG and strictly smaller than 1 MB (Steam rejects >= 1 MB).
+	"previewfile"      "<PATH_TO_PREVIEW_IMAGE_PNG>"
+	// Start as "2" (Hidden/Private) for initial smoke testing; switch to "0" (Public) when ready.
+	"visibility"       "2"
+	"title"            "SpireCoop — Multiplayer Co-op AI Companion & Advisor"
+	// Keep description under 8,000 UTF-8 bytes (Steam Workshop hard cap).
+	// State clearly: (1) requires BaseLib (3737335127); (2) no model weights bundled;
+	// (3) host runs local Python inference server, friends need zero setup;
+	// (4) MIT upstream credits to Spire Mentor (Thomas Friedel) and SpireNet/SpireHost (YuuLuo).
+	"description"      "<SHORT_WORKSHOP_DESCRIPTION_UNDER_8000_BYTES>"
+	"changenote"       "v0.1.0: Initial Steam Workshop release (multiplayer co-op AI partners + advisor HUD, Global B2 & M1/M2 support, human-first co-op assist)."
+}

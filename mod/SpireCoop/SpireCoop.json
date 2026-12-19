@@ -1,0 +1,17 @@
+{
+  "id": "SpireCoop",
+  "name": "SpireCoop",
+  "author": "Whale-Dolphin",
+  "description": "Single-player & Multiplayer AI Coach + Co-op AI Teammates for Slay the Spire 2 (Global B2 & M1/M2 over local TCP, unified HUD views, and BaseLib Steam P2P team advice sync). Derived from Spire Mentor (MIT) and SpireHost (MIT). Do not enable simultaneously with upstream Spire Mentor.",
+  "version": "0.1.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [
+    {
+      "id": "BaseLib",
+      "min_version": "3.4.7"
+    }
+  ],
+  "affects_gameplay": false,
+  "min_game_version": "0.114.0"
+}

@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spire-coop"
+version = "0.1.0"
+description = "Multiplayer Cooperative AI for Slay the Spire 2 (with Solo Base)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [
+  { name = "the spire-coop authors" },
+]
+dependencies = [
+  "numpy>=2.0",
+  "torch>=2.7",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "pre-commit>=3.7",
+]
+# SpireNet (`spire.*`) is an external dependency (MIT, YuuLuo).
+# Clone https://github.com/YuuLuo/spirenet (tested commit: 192d5c6), build
+# SpireHost with your own legal copy of Slay the Spire 2, and install editable:
+#   pip install -e /path/to/spirenet/py
+
+[project.scripts]
+spire-coop-train-solo-distill = "spire_coop.solo.distill.trainer:main"
+spire-coop-train-solo-ppo = "spire_coop.solo.rl.trainer:main"
+spire-coop-train-mp-m1 = "spire_coop.multiplayer.distill.trainer:main"
+spire-coop-train-mp-m2 = "spire_coop.multiplayer.rl.trainer:main"
+spire-coop-eval-solo = "spire_coop.evaluation.solo_eval:main"
+spire-coop-eval-mp = "spire_coop.evaluation.mp_batched:main"
+spire-coop-eval-mp-gate = "spire_coop.evaluation.mp_gate:main"
+spire-coop-mod-server = "spire_coop.mod_bridge.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = [
+  "ignore::pytest.PytestReturnNotNoneWarning",
+]
+markers = [
+  "real_host: requires a locally built SpireHost binary (set SPIRE_HOST_CMD or SPIRE_ROOT)",
+  "real_weights: requires local student/teacher checkpoints (set SPIRE_SOLO_CKPT / SPIRE_MP_CKPT / SPIRE_TEACHER_DIR)",
+  "cuda: requires an NVIDIA CUDA GPU",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests", "scripts"]

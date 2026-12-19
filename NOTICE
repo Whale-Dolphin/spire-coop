@@ -1,0 +1,117 @@
+spire-coop — Third-Party Notices & Open-Source Attribution
+==========================================================
+
+1. Non-Affiliation & Game Assets Disclaimer
+-------------------------------------------
+Slay the Spire 2 is copyright Mega Crit Games. This project ("spire-coop" / "SpireCoop")
+is an independent research and engineering project and is NOT affiliated with, endorsed by,
+or sponsored by Mega Crit Games.
+
+This repository and any Steam Workshop package built from it contain NO game assets,
+NO game binaries/DLLs (`sts2.dll`, `GodotSharp.dll`, `0Harmony.dll`), NO decompiled game
+code, NO extracted game catalogs (`vocab.json`, `catalog.json`), NO `BaseLib.dll`, and NO
+trained model weights (`.pt`, `.e2ew`).
+
+
+2. Open-Source Projects Used & How They Are Used
+------------------------------------------------
+- SpireNet & SpireHost (https://github.com/YuuLuo/spirenet) — MIT License, Copyright (c) 2026 YuuLuo
+  How it is used:
+    1) Python `spire.*` package (`spire.host`, `spire.proto`, `spire.schema`, `spire.tokenize`,
+       `spire.vocab`, `spire.rewards`, `spire.rollout`, `spire.distributions`, `spire.temperature`,
+       `spire.hard_case`, `spire.cycle`) is imported as an external dependency for training,
+       evaluation, and local inference.
+    2) `mod/SpireCoop/SpireCoop.csproj` compile-time links read-only `SpireHost.Obs` and
+       minimal headless-free `SpireHost.Driver` files from a user's local checkout
+       (`-p:SPIREHOST_DIR=...`) for live SPOB observation encoding without redistributing
+       SpireNet source files in this repository.
+    3) `mod/SpireCoop/MpM1/Patches/CardSelectPromptCapture.cs`,
+       `mod/SpireCoop/MpM1/Encoding/ClientDecisionBuilder.cs`, and
+       `mod/SpireCoop/MpM1/Execution/PartnerChoiceResolver.cs` follow SpireHost's read-only
+       prompt-capture, canonical card-class merging, and decision enumeration contracts.
+
+- Spire Mentor (https://github.com/tfriedel/spire-mentor) — MIT License, Copyright (c) 2025-2026 Thomas Friedel
+  How it is used:
+    1) `mod/SpireCoop/` is derived from `spire-mentor-mod` (single-player advisor/coach/autoplay
+       HUD, lobby virtual partner transport, AI partner lobby/menu/continue UI, localization
+       framework, and BaseLib settings page), rebranded cleanly as `SpireCoop` and extended
+       with unified multiplayer HUD views (`AI only` / `AI + me` / `Global`), M1 & Global B2
+       multiplayer inference, human-lead co-op assist, and BaseLib 4-player Steam P2P advice sync.
+       Full upstream MIT license is preserved in `mod/SpireCoop/LICENSE.SpireMentor`.
+    2) `src/spire_coop/models/backbone.py` adapts Transformer backbone primitives (`NetConfig`,
+       `flash_attn_ok`, `Varlen`, `Block`, `PolicyHead`, `ValueModule`) from
+       `spire-mentor/sts2-pycli/python/ppo/e2e/net.py`.
+
+- BaseLib-StS2 (https://github.com/Alchyr/BaseLib-StS2) — by Alchyr (External Dependency, NOT Bundled)
+  How it is used:
+    Declared as an external Steam Workshop runtime dependency (Workshop ID `3737335127`,
+    `min_version >= 3.4.7`) in `SpireCoop.json`. Used for the in-game mod settings UI
+    (`BaseLib.Config.ModConfig`) and in-run 4-player Steam P2P custom messaging
+    (`BaseLib.Abstracts.ICustomMessage` / `CustomMessageWrapper`). `BaseLib.dll` and
+    `BaseLib.pck` are NEVER bundled.
+
+- 0Harmony / Lib.Harmony (https://github.com/pardeike/Harmony) — MIT License, Copyright (c) Andreas Pardeike
+  How it is used:
+    Provided at runtime by the Slay the Spire 2 / Godot mod environment (NOT bundled). Used
+    by `SpireCoop.dll` for runtime hooks (HUD attachment, virtual partner transport, room/prompt
+    state observation, and multiplayer shop/rest exit synchronization).
+
+- PyTorch & NumPy — BSD 3-Clause Licenses (External Python Dependencies, NOT Bundled)
+  How they are used:
+    External Python runtime libraries installed by the host to execute training, evaluation,
+    and local neural-network inference (`spire-coop-mod-server`).
+
+
+3. Upstream MIT License Texts
+-----------------------------
+
+### SpireNet & SpireHost (MIT)
+
+  Copyright (c) 2026 YuuLuo
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+### Spire Mentor (MIT)
+
+  Copyright (c) 2025-2026 Thomas Friedel
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+
+4. Compiled Mod & Steam Workshop Distribution Notice
+----------------------------------------------------
+Any compiled `SpireCoop.dll` built locally with `-p:SPIREHOST_DIR=...` incorporates
+MIT-licensed code from both `Spire Mentor` (Thomas Friedel) and `SpireHost.Obs` (YuuLuo),
+and MUST ship both `LICENSE` and this `NOTICE` file verbatim.
