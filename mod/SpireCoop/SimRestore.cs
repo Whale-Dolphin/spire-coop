@@ -20,7 +20,7 @@
 //     downstream offers legitimately diverge (the seed fixes content baked
 //     into the act maps, not the future stream order).
 //
-// Discipline (SimAutoSlayer's hard-won rule): CleanUp + LoadRun destroys and
+// Discipline (a hard-won rule): CleanUp + LoadRun destroys and
 // rebuilds the run scene, so NOTHING here holds a game node reference across
 // an await, and the whole sequence runs on the main thread. After the load,
 // the advisor's in-flight advice and armed best-action refer to a board that

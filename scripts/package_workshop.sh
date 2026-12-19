@@ -144,7 +144,7 @@ if not has_baselib:
 PY
 
 echo "[2/4] Staging Steam Workshop content into ${OUT_ABS}/content/${MOD_DIR_NAME}..."
-rm -rf "$OUT_ABS"
+mkdir "$OUT_ABS" || { echo "Choose a fresh output directory" >&2; exit 1; }
 STAGE_MOD_DIR="${OUT_ABS}/content/${MOD_DIR_NAME}"
 mkdir -p "$STAGE_MOD_DIR"
 

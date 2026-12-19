@@ -5,17 +5,14 @@
 //   Coach  nothing before you act; F5 peeks at the next pick only, and the
 //          coach chip says afterwards where you diverged from the AI.
 //
-// Mode Off / Autopilot are unchanged. Deliberately free of game types so
+// Mode Off is unchanged. Deliberately free of game types so
 // tests/unit can compile it on its own; SimRuntime holds the live value.
 //
 // The badge's Mode switch (SimToolbar) folds the three runtime knobs a player
 // thinks of as one choice -- SimMode, the style, and F7 autoplay -- into
 // Off / Coach / Hints / AI plays (MentorMode, MentorModes.Plan below). "AI
 // plays" is F7: the AI plays THIS run in Advisor mode until stopped, handing
-// back what it cannot play (`pause_on`). It is NOT SimMode.Autopilot, which an
-// external agent drives (menus and new runs included) and which only the
-// config file can arm at launch; while that holds the run, the fourth segment
-// reads "Autopilot" and the other three take the controls back, as F8 does.
+// back what it cannot play (`pause_on`).
 
 using System;
 
@@ -33,7 +30,6 @@ public enum SimModeLite
 {
     Off,
     Advisor,
-    Autopilot,
 }
 
 internal static class CoachStyle
@@ -45,7 +41,6 @@ internal static class CoachStyle
 
     /// <summary>
     /// F8 / the on-off button: AI off &lt;-&gt; on, in whatever style is set.
-    /// From Autopilot the caller stops the AI first and lands in Advisor.
     /// The style is never touched here -- switching Hints/Coach is its own
     /// control (<see cref="SwitchStyle"/>), so changing style can never turn
     /// the AI off.
@@ -63,7 +58,6 @@ internal static class CoachStyle
         mode switch
         {
             SimModeLite.Advisor => L10n.T("AI on"),
-            SimModeLite.Autopilot => L10n.T("Take over"),
             _ => L10n.T("AI off"),
         };
 
@@ -75,7 +69,6 @@ internal static class CoachStyle
         mode switch
         {
             SimModeLite.Advisor => style == AdviceStyle.Coach ? L10n.T("Coach") : L10n.T("Hints"),
-            SimModeLite.Autopilot => L10n.T("Autopilot"),
             _ => L10n.T("AI off"),
         };
 
@@ -100,19 +93,18 @@ public enum MentorMode
     Off,
     Coach,
     Hints,
-    /// <summary>F7 autoplay (or, read-only, a config-armed Autopilot).</summary>
+    /// <summary>F7 autoplay.</summary>
     AiPlays,
 }
 
 /// <summary>
-/// What picking a <see cref="MentorMode"/> does, as steps for SimActions: stop
-/// a config-armed Autopilot first, then land in <c>Mode</c> / <c>Style</c>, then
-/// switch autobattle off and plain autoplay on or off.
+/// What picking a <see cref="MentorMode"/> does, as steps for SimActions: land
+/// in <c>Mode</c> / <c>Style</c>, then switch autobattle off and plain autoplay
+/// on or off.
 /// </summary>
 public readonly record struct MentorModePlan(
     SimModeLite Mode,
     AdviceStyle Style,
-    bool StopAutopilot,
     bool StopAutobattle,
     bool ArmAutoplay,
     bool DisarmAutoplay);
@@ -124,23 +116,21 @@ internal static class MentorModes
         { MentorMode.Off, MentorMode.Coach, MentorMode.Hints, MentorMode.AiPlays };
 
     /// <summary>
-    /// The segment lit for the runtime state. F7 autoplay is "AI plays", and
-    /// so is Autopilot; autobattle keeps its style lit (the player still makes
+    /// The segment lit for the runtime state. F7 autoplay is "AI plays";
+    /// autobattle keeps its style lit (the player still makes
     /// the run's decisions; the Autoplay row says autobattle is on).
     /// </summary>
     public static MentorMode Current(SimModeLite mode, AdviceStyle style, bool autoplayArmed, bool autobattleOn) =>
         mode switch
         {
             SimModeLite.Off => MentorMode.Off,
-            SimModeLite.Autopilot => MentorMode.AiPlays,
             _ when autoplayArmed && !autobattleOn => MentorMode.AiPlays,
             _ => style == AdviceStyle.Coach ? MentorMode.Coach : MentorMode.Hints,
         };
 
     /// <summary>
     /// The steps that take the runtime state to <paramref name="target"/>, or
-    /// null when it is already there: the lit segment does nothing, and "AI
-    /// plays" under Autopilot is already the AI playing.
+    /// null when it is already there: the lit segment does nothing.
     /// </summary>
     public static MentorModePlan? Plan(MentorMode target, SimModeLite mode, AdviceStyle style,
         bool autoplayArmed, bool autobattleOn)
@@ -149,16 +139,14 @@ internal static class MentorModes
         {
             return null;
         }
-        bool fromAutopilot = mode == SimModeLite.Autopilot;
         return target switch
         {
             // Leaving Advisor mode disarms autoplay (and autobattle) by itself.
             MentorMode.Off => new MentorModePlan(SimModeLite.Off, style,
-                StopAutopilot: fromAutopilot, StopAutobattle: false, ArmAutoplay: false, DisarmAutoplay: false),
+                StopAutobattle: false, ArmAutoplay: false, DisarmAutoplay: false),
             MentorMode.Coach or MentorMode.Hints => new MentorModePlan(
                 SimModeLite.Advisor,
                 target == MentorMode.Coach ? AdviceStyle.Coach : AdviceStyle.Hints,
-                StopAutopilot: fromAutopilot,
                 // A style switch under autobattle keeps the autobattle.
                 StopAutobattle: false,
                 ArmAutoplay: false,
@@ -166,18 +154,17 @@ internal static class MentorModes
             // From Off it turns the coach on in the style that is set, then
             // arms F7; from autobattle it trades the autobattle for F7.
             _ => new MentorModePlan(SimModeLite.Advisor, style,
-                StopAutopilot: false, StopAutobattle: autobattleOn, ArmAutoplay: true, DisarmAutoplay: false),
+                StopAutobattle: autobattleOn, ArmAutoplay: true, DisarmAutoplay: false),
         };
     }
 
-    /// <summary>A segment's word. The fourth reads "Autopilot" while the
-    /// config-armed Autopilot holds the run, so it never claims to be F7.</summary>
-    public static string Label(MentorMode mode, bool autopilot) =>
+    /// <summary>A segment's word.</summary>
+    public static string Label(MentorMode mode) =>
         mode switch
         {
             MentorMode.Off => L10n.T("Off"),
             MentorMode.Coach => L10n.T("Coach"),
             MentorMode.Hints => L10n.T("Hints"),
-            _ => autopilot ? L10n.T("Autopilot") : L10n.T("AI plays"),
+            _ => L10n.T("AI plays"),
         };
 }

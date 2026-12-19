@@ -17,21 +17,10 @@
 //                enable NonInteractiveMode/AutoSlay paths: with
 //                AutoSlayerCheck active, Cmd.ScaledWait skips all waits and
 //                CombatManager.Pause() no-ops -- unplayable for a human.
-//   Autopilot -- the AI plays the whole run via SimAutoSlayer (the original
-//                bridge behavior; what every sweep/eval harness uses).
 //
-// Autopilot is ARMED by the config file but only ENGAGES once an agent is
-// actually connected (see AutopilotEngaged) -- until then the game stays
-// completely vanilla, so booting with auto_start=true and playing by hand is
-// safe. Leaving Autopilot at runtime (F8 / console / settings) stops the
-// SimAutoSlayer rather than being refused; `spirementor attach` re-enters it
-// on the run in progress, with a bridge client connected (AutopilotAttach.cs).
-//
-// Startup mapping preserves every existing invocation: auto_start=true (the
-// sweep lane) => Autopilot, auto_start=false => Off. A human launch then
-// flips Off -> Advisor once the game is up if the persisted CoachOnAtLaunch
-// setting allows it (MainFile.CoachOnWhenReadyAsync) -- never from
-// Autopilot, never under advisor_autoplay.
+// The mod starts in Off. A human launch then flips Off -> Advisor once the
+// game is up if the persisted CoachOnAtLaunch setting allows it
+// (MainFile.CoachOnWhenReadyAsync).
 
 using System;
 using System.Threading;
@@ -42,7 +31,6 @@ public enum SimMode
 {
     Off,
     Advisor,
-    Autopilot,
 }
 
 public static class SimRuntime
@@ -57,12 +45,8 @@ public static class SimRuntime
     private static int _mode; // int-backed for Interlocked; values are SimMode
 
     /// <summary>
-    /// The live operating mode. The gated Harmony patches (IsReleaseGamePatch,
-    /// WaitSpeedPatch, AnimationSpeedPatch) consult this on every call, so
-    /// flipping it takes effect immediately without re/un-patching. Note the
-    /// one-way ratchets that a flip does NOT undo: an already-started
-    /// SimAutoSlayer keeps running until it stops itself, and anything the
-    /// game latched while IsReleaseGame() returned false stays latched.
+    /// The live operating mode; every hook reads it on each call, so a flip
+    /// takes effect immediately without re/un-patching.
     /// </summary>
     public static SimMode Mode
     {
@@ -118,29 +102,6 @@ public static class SimRuntime
         }
     }
 
-    /// <summary>
-    /// True only while autopilot is ACTUALLY driving: the mode is Autopilot,
-    /// a SimAutoSlayer is running, and an agent is connected to answer it.
-    ///
-    /// Everything that changes how the game feels -- IsReleaseGamePatch,
-    /// WaitSpeedPatch, AnimationSpeedPatch and NonInteractiveMode.
-    /// AutoSlayerCheck -- gates on THIS, not on Mode alone. Mode alone was a
-    /// bug: `auto_start=true` is a persistent setting in SpireMentor.conf, so
-    /// every human session launched after a sweep booted straight into
-    /// Autopilot, and SimAutoSlayer.Start() flipped the whole game
-    /// non-interactive while it sat blocked in SimAgentGate waiting for a
-    /// client that a human player never starts. With waits skipped
-    /// (Cmd.ScaledWait) the human's own run desynchronised -- observed
-    /// 2026-08-05: the Neow "transform a card" blessing resolved against a
-    /// half-dealt deck, auto-picking a Strike with no selection screen.
-    ///
-    /// A sweep is unaffected: its client is connected for the whole session.
-    /// </summary>
-    public static bool AutopilotEngaged =>
-        Mode == SimMode.Autopilot &&
-        SimAutoSlayer.IsActive &&
-        BridgeServer.Instance.IsClientConnected;
-
     private static int _advisorAutoplayArmed; // int-backed bool for Volatile
 
     /// <summary>
@@ -155,60 +116,13 @@ public static class SimRuntime
     }
 
     /// <summary>
-    /// The advisor lane's UNATTENDED shape: autoplay armed in Advisor mode
-    /// under an `advisor_autoplay` (harness) config. Nobody is watching, so
-    /// the human-pacing rules do not apply. The `advisor_autoplay` gate is
-    /// what keeps a human's own F7 session at human speed: that flag is
-    /// default-false, never persisted by the settings page, and only ever
-    /// written by the unattended drivers (ascension climb, F7 harness).
-    /// </summary>
-    public static bool UnattendedAdvisorActive =>
-        Mode == SimMode.Advisor &&
-        AdvisorAutoplayArmed &&
-        SimConfig.Instance.AdvisorAutoplay;
-
-    /// <summary>
-    /// Gate for WaitSpeedPatch/AnimationSpeedPatch: every context where the
-    /// game's pacing exists only to please an audience that is not there.
-    /// Historically AutopilotEngaged alone — which left the unattended
-    /// advisor-autoplay lane (climb / F7 harness) animating at HUMAN speed:
-    /// measured 2026-08-10 over climb runs 029-034, ~58% of run wall-clock
-    /// was game pacing, ~1.1 s per combat decision.
-    /// </summary>
-    public static bool SpeedupsEngaged => AutopilotEngaged || UnattendedAdvisorActive;
-
-    private static float _waitMultiplier = 0.1f;
-    private static float _animMultiplier = 5.0f;
-
-    /// <summary>
-    /// Live value behind WaitSpeedPatch (Cmd.CustomScaledWait scaling).
-    /// Default 0.1f -- the value every sweep has always run with. Only
-    /// consulted while Mode == Autopilot. Mutable via console
-    /// (`spirementor waitmult`); deliberately NOT on the settings page so a
-    /// persisted UI value can never silently retune the sweep lane.
-    /// </summary>
-    public static float WaitMultiplier
-    {
-        get => Volatile.Read(ref _waitMultiplier);
-        set { Volatile.Write(ref _waitMultiplier, value); RaiseChanged(); }
-    }
-
-    /// <summary>Live value behind AnimationSpeedPatch. Default 5.0f. Same
-    /// rules as <see cref="WaitMultiplier"/>.</summary>
-    public static float AnimMultiplier
-    {
-        get => Volatile.Read(ref _animMultiplier);
-        set { Volatile.Write(ref _animMultiplier, value); RaiseChanged(); }
-    }
-
-    /// <summary>
     /// One-time startup initialisation from the config file. Sets fields
     /// directly (no Changed event -- nothing is subscribed yet, and startup
     /// must not look like a user action).
     /// </summary>
     public static void InitializeFrom(SimConfig config)
     {
-        _mode = (int)(config.AutoStart ? SimMode.Autopilot : SimMode.Off);
+        _mode = (int)SimMode.Off;
         // The persisted default style (settings: "start in Coach style"). The
         // launch path re-reads it once BaseLib has loaded the saved value
         // (MainFile.CoachOnWhenReadyAsync).

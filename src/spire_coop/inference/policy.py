@@ -229,7 +229,7 @@ class CoopPolicy:
         vocab = Vocab.load(vdir / "vocab.json")
         catalog = Catalog.load(vdir / "catalog.json", vocab)
 
-        ck = torch.load(ckpt, map_location="cpu", weights_only=False)
+        ck = torch.load(ckpt, map_location="cpu", weights_only=True)
         fmt = str(ck.get("format", STUDENT_FORMAT))
         is_mp = fmt in _MP_CHECKPOINT_FORMATS
         if (not is_mp) and fmt != STUDENT_FORMAT:

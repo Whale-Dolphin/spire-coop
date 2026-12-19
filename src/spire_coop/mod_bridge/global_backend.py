@@ -183,8 +183,8 @@ class GlobalB2PolicyBackend:
         raw_state = state if state is not None else torch.load(ckpt, map_location="cpu", weights_only=True)
         st = _check_global_checkpoint(raw_state, int(vocab.hash), allow_compat_vocab=allow_compat_vocab)
 
-        # Architecture: the global checkpoint stores only weights. Configs come from the checkpoint if a
-        # future exporter adds them, else from the optional solo B2 base checkpoint, else the B2 defaults
+        # Prefer embedded architecture configs. Legacy exports can use an optional
+        # Solo B2 checkpoint or the B2 defaults
         # (`make_student_tokenizer_config()` / `StudentConfig()` == plan2_b2f40 B2 configs).
         tok_raw = st.get("tokenizer_config")
         stu_raw = st.get("student_config")
@@ -192,7 +192,7 @@ class GlobalB2PolicyBackend:
             base_path = Path(base_b2_ckpt).expanduser()
             if not base_path.is_file():
                 raise FileNotFoundError(f"--base-b2-ckpt not found: {base_path}")
-            base = torch.load(base_path, map_location="cpu", weights_only=False)
+            base = torch.load(base_path, map_location="cpu", weights_only=True)
             tok_raw = tok_raw if tok_raw is not None else base.get("tokenizer_config")
             stu_raw = stu_raw if stu_raw is not None else base.get("student_config")
         tok_cfg = build(TokenizerConfig, tok_raw) if tok_raw is not None else make_student_tokenizer_config()
@@ -416,7 +416,7 @@ def peek_checkpoint_format(path: str | Path) -> tuple[str, Mapping[str, Any] | N
     """Returns (format, loaded_state_if_global). Loads once; M1 files are re-read by CoopPolicy."""
     import torch
 
-    state = torch.load(Path(path).expanduser(), map_location="cpu", weights_only=False)
+    state = torch.load(Path(path).expanduser(), map_location="cpu", weights_only=True)
     fmt = str(state.get("format", "")) if isinstance(state, Mapping) else ""
     return fmt, (state if fmt == GLOBAL_B2_FORMAT else None)
 

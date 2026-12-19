@@ -1,5 +1,15 @@
 # Steam Workshop Release Playbook & Mod Integration Checklist
 
+Players install BaseLib and SpireCoop through Steam Workshop. Hosts independently run the Python launcher from GitHub Releases. The mod must never spawn a process. Friends receiving advice need only the mods. Generate the vocabulary and catalog locally as described in the [model card](MODEL_CARD.md).
+
+## Build GitHub assets locally
+
+Use a fresh directory outside this checkout and the same Python environment as training. The script runs Workshop checks before archiving. It never uploads. Inspect the DLL and source, verify the release tag and repository URL in manifest.json, then check SHA256SUMS. The launcher ZIP contains Python sources and requires Python 3.11+, SpireNet and the project dependencies. Only the mod ZIP belongs in the game. Omitting the checkpoint produces a local-weights-only launcher.
+
+```sh
+bash scripts/build_release.sh --dll SpireCoop.dll --manifest SpireCoop.json --conf-template SpireCoop.conf.template --checkpoint step.pt --out-dir ../release-v0.1.0
+```
+
 > **Release Guardrail**: Never upload to Steam Workshop, never `git push`, and never publish weights without explicit owner sign-off. All scripts in this repository only perform **local staging and dry-run verification**.
 
 ---

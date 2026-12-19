@@ -34,7 +34,6 @@ internal static class Program
         Run("VoteKeys_ActChangeDistinguishesBossAndArchitect", TestVoteKeys);
         Run("HumanFirstVoteRule_Verdicts", TestHumanFirstVoteRule);
         Run("HumanFirstWaitTracker_TimerResetAndLogOnce", TestHumanFirstWaitTracker);
-        Run("PartnerCharacters_CycleAndPersistence", TestPartnerCharacters);
         Run("ModSettings_SaveLoadAndDefaults", TestModSettingsRoundTrip);
         Run("WireCodec_DecisionReplyCommUsed", TestWireDecisionReplyCommUsed);
         Run("MpM1AdvisorRoute_NeverUses9002InMultiplayer", TestMpM1AdvisorRoute);
@@ -52,6 +51,17 @@ internal static class Program
         Run("MpM1Mapper_OocPotions_UseAndDiscard", TestMpM1MapperOocPotions);
         Run("MpM1Mapper_FailureAndUnavailable_ExplicitHudReasonNoGraftFallback", TestMpM1MapperFailureNoGraft);
         Run("AdviceSync_SubscribeClampRejectAndDebounce", TestAdviceSyncStateMachine);
+        Run("AdviceSync_SubscribeBeforeHostRunStartIsKept", TestAdviceSubscribeBeforeHostRunStart);
+        Run("AdviceSync_HostResetNewSessionIdAndSeq", TestAdviceHostResetSessionAndSeq);
+        Run("AdviceSync_DebounceTrailingFlush", TestAdviceTrailingFlush);
+        Run("AdviceSync_PullRateLimitPerPeer", TestAdvicePullRateLimit);
+        Run("AdviceClient_BackoffHeartbeatAndSnapshotTimeout", TestAdviceClientSubscription);
+        Run("AdviceScreenKinds_ClientAdviceForMapping", TestAdviceScreenKinds);
+        Run("AdviceWire_SubscribeSessionPullRoundTrip", TestAdviceWireSmallMessagesRoundTrip);
+        Run("AdviceWire_SnapshotFullRoundTrip", TestAdviceWireSnapshotRoundTrip);
+        Run("AdviceWire_WriterCapsListsAndStrings", TestAdviceWireWriterCaps);
+        Run("AdviceWire_ReaderClampsOverlongAndValidatesEnums", TestAdviceWireReaderValidation);
+        Run("AdviceWire_TruncatedPacketThrows", TestAdviceWireTruncated);
 
         Console.WriteLine($"[Sts2AiMp.Core.Tests] Passed={_passed} Failed={_failed}");
         return _failed == 0 ? 0 : 1;
@@ -508,20 +518,6 @@ internal static class Program
         Assert(g.Verdict == HumanFirstVerdict.NoWait, "non-vote screen");
     }
 
-    private static void TestPartnerCharacters()
-    {
-        Assert(PartnerCharacters.Cycle(0, 5, 1) == 1, "cycle forward");
-        Assert(PartnerCharacters.Cycle(0, 5, -1) == 4, "cycle backward wrap");
-        Assert(PartnerCharacters.DefaultIndex(0, 5) == 1, "default partner slot 0 -> index 1");
-
-        string prefs = PartnerCharacters.WithSeat("", 0, "SILENT");
-        prefs = PartnerCharacters.WithSeat(prefs, 2, "DEFECT");
-        Assert(prefs == "SILENT,,DEFECT", "sparse prefs formatting");
-        Assert(PartnerCharacters.ForSeat(prefs, 0) == "SILENT", "slot 0");
-        Assert(PartnerCharacters.ForSeat(prefs, 1) == null, "slot 1 unset");
-        Assert(PartnerCharacters.ForSeat(prefs, 2) == "DEFECT", "slot 2");
-    }
-
     private static void TestModSettingsRoundTrip()
     {
         string tmp = Path.Combine(Path.GetTempPath(), $"sts2aimp_cfg_{Guid.NewGuid():N}.json");
@@ -838,10 +834,466 @@ internal static class Program
         Assert(s2 == s1 + 1, "sequence strictly monotonic");
 
         // 8. Client monotonic sequence guard & permille conversion
-        Assert(sm.AcceptReceivedSeq(1) && !sm.AcceptReceivedSeq(1) && !sm.AcceptReceivedSeq(0) && sm.AcceptReceivedSeq(5),
+        Assert(sm.AcceptReceivedSeq(77, 1) && !sm.AcceptReceivedSeq(77, 1) && !sm.AcceptReceivedSeq(77, 0) && sm.AcceptReceivedSeq(77, 5),
             "client drops stale/duplicate sequence numbers");
         Assert(AdviceSyncStateMachine.ToPermille(0.3846) == 385 && AdviceSyncStateMachine.ToPermille(-1) == 0 && AdviceSyncStateMachine.ToPermille(2.0) == 1000,
             "permille encoding clamps and rounds");
         Assert(Math.Abs(AdviceSyncStateMachine.FromPermille(385) - 0.385) < 1e-9, "permille decoding matches");
+    }
+
+    // ---- P2P advice sync: host session, client subscription, wire -------------
+
+    private static void TestAdviceSubscribeBeforeHostRunStart()
+    {
+        var sm = new AdviceSyncStateMachine();
+        // A friend's subscribe can land before the host's own run-start hook.
+        sm.HandleSubscribe(500, 1, AdviceSyncStateMachine.ProtocolVersion, subscribed: true, requestedView: 2, hostServerOnline: true);
+        sm.HandleSubscribe(600, 2, AdviceSyncStateMachine.ProtocolVersion, subscribed: true, requestedView: 3, hostServerOnline: true);
+        Assert(sm.SubscriberCount == 2, "two early subscribers");
+
+        // Host run start: peer 500 now sits in seat 3, peer 600 left the run.
+        sm.BeginHostSession(0xAABBCCDD, peer => peer == 500 ? 3 : -1);
+        Assert(sm.HostSessionId == 0xAABBCCDD, "session id adopted");
+        Assert(sm.SubscriberCount == 1 && sm.TryGetSubscriber(500, out AdviceSubscriber kept) && kept.SeatIndex == 3 && kept.RequestedView == 2,
+            "subscriber in the new run kept with its re-verified seat and view");
+        Assert(!sm.TryGetSubscriber(600, out _), "peer no longer in the run dropped");
+        Assert(sm.ShouldPublish(1, 10.0) && sm.MarkPublished(1, 10.0) == 1, "seq restarts at 1 in the new session");
+
+        var rng = new Random(7);
+        uint a = AdviceSyncStateMachine.NewSessionId(rng);
+        uint b = AdviceSyncStateMachine.NewSessionId(rng);
+        Assert(a != 0 && b != 0 && a != b, "session ids are non-zero and fresh");
+    }
+
+    private static void TestAdviceHostResetSessionAndSeq()
+    {
+        var client = new AdviceSyncStateMachine();
+        Assert(client.AcceptReceivedSeq(0x1111, 1) && client.AcceptReceivedSeq(0x1111, 5), "first session accepted");
+        // Host reset without the client changing RunState: seq restarts under a new id.
+        Assert(client.AcceptReceivedSeq(0x2222, 1), "new host session restarts seq at 1");
+        Assert(client.ClientSessionId == 0x2222, "client follows the new session");
+        Assert(!client.AcceptReceivedSeq(0x2222, 1), "duplicate in the new session dropped");
+        Assert(!client.AcceptReceivedSeq(0x1111, 6), "late packet from the retired session dropped");
+        Assert(client.ClientSessionId == 0x2222, "a retired session never becomes current again");
+        Assert(!client.AdoptClientSession(0), "session id 0 is never adopted");
+        Assert(client.AdoptClientSession(0x3333) && client.AcceptReceivedSeq(0x3333, 1),
+            "an ACK's session id restarts the seq guard");
+        Assert(!client.AcceptReceivedSeq(0x2222, 99), "older sessions stay retired");
+    }
+
+    private static void TestAdviceTrailingFlush()
+    {
+        var sm = new AdviceSyncStateMachine();
+        Assert(!sm.ShouldPublish(1, 0.0) && !sm.HasPendingFlush, "no subscriber: nothing to publish or flush");
+        sm.HandleSubscribe(1, 0, AdviceSyncStateMachine.ProtocolVersion, true, 2, true);
+        Assert(sm.ShouldPublish(5, 1.00), "first publish");
+        sm.MarkPublished(5, 1.00);
+        // Two AI partners reply in the same epoch within 150 ms: the second is throttled...
+        Assert(!sm.ShouldPublish(5, 1.05) && sm.HasPendingFlush, "throttled publish leaves a pending flush");
+        Assert(!sm.PollTrailingFlush(1.10), "flush waits for the interval");
+        // ...and still goes out once the interval passes.
+        Assert(sm.PollTrailingFlush(1.16), "trailing flush due after 150 ms");
+        sm.MarkPublished(5, 1.16);
+        Assert(!sm.PollTrailingFlush(2.00) && !sm.HasPendingFlush, "flush fires once");
+        Assert(!sm.ShouldPublish(5, 1.20) && sm.HasPendingFlush, "throttled again");
+        sm.MarkPublished(6, 1.21);
+        Assert(!sm.HasPendingFlush, "a real publish clears the pending flush");
+        Assert(!sm.ShouldPublish(6, 1.25) && sm.HasPendingFlush, "pending again");
+        sm.OnPeerDisconnected(1);
+        Assert(!sm.PollTrailingFlush(5.0) && !sm.HasPendingFlush, "no subscribers left: flush dropped");
+    }
+
+    private static void TestAdvicePullRateLimit()
+    {
+        var sm = new AdviceSyncStateMachine();
+        Assert(!sm.AllowPull(9, 1.0), "unsubscribed peer cannot pull");
+        sm.HandleSubscribe(9, 1, AdviceSyncStateMachine.ProtocolVersion, true, 2, true);
+        Assert(sm.AllowPull(9, 1.0), "first pull");
+        Assert(!sm.AllowPull(9, 1.3), "second pull within 0.5 s refused");
+        Assert(sm.AllowPull(9, 1.5), "pull after 0.5 s");
+        sm.HandleSubscribe(10, 2, AdviceSyncStateMachine.ProtocolVersion, true, 2, true);
+        Assert(sm.AllowPull(10, 1.6), "limit is per peer");
+        sm.OnPeerDisconnected(9);
+        Assert(!sm.AllowPull(9, 9.0), "disconnected peer cannot pull");
+    }
+
+    private static void TestAdviceClientSubscription()
+    {
+        var c = new AdviceClientSubscription();
+        Assert(c.Phase == AdviceClientPhase.Idle && !c.ShouldSend(0), "idle sends nothing");
+        c.Start(100.0);
+        // Unanswered subscribe: sends at +0, +2, +6, +14, +22 (2 / 4 / 8 / 8 s backoff), 5 at most.
+        double[] sendTimes = { 100.0, 102.0, 106.0, 114.0, 122.0 };
+        foreach (double t in sendTimes)
+        {
+            Assert(!c.ShouldSend(t - 0.01) || t == 100.0, $"not before {t}");
+            Assert(c.ShouldSend(t), $"retry due at {t}");
+            c.OnSent(t);
+        }
+        Assert(c.Attempts == AdviceClientSubscription.MaxAttempts, "five attempts");
+        Assert(!c.ShouldSend(500.0), "no sixth attempt");
+        Assert(!c.GaveUp(129.0) && c.GaveUp(130.0), "gives up after the last backoff");
+
+        // A late ACK still activates.
+        c.OnSessionState(AdviceSessionStatus.Active, "", 131.0);
+        Assert(c.Phase == AdviceClientPhase.Active && c.Attempts == 0, "active resets attempts");
+        Assert(!c.ShouldSend(140.0), "no resend while recently heard");
+        // Active but silent for 20 s: heartbeat re-subscribe.
+        Assert(c.ShouldSend(151.0), "heartbeat after 20 s of silence");
+        c.OnSent(151.0);
+        c.OnSnapshot(152.0);
+        Assert(!c.ShouldSend(160.0) && !c.IsSnapshotStale(160.0), "snapshot keeps the session fresh");
+        Assert(c.IsSnapshotStale(182.5), "snapshot older than 30 s is stale");
+
+        // Host acknowledged but cannot serve (no run / server offline): retry every 8 s.
+        c.OnSessionState(AdviceSessionStatus.ServerOffline, "not_in_run", 200.0);
+        Assert(c.Phase == AdviceClientPhase.Waiting && !c.ShouldSend(207.0) && c.ShouldSend(208.0), "waiting retries every 8 s");
+        c.OnSent(208.0);
+        Assert(!c.ShouldSend(215.0) && c.ShouldSend(216.0), "and again");
+        // A snapshot means the host serves us even if its ACK got lost.
+        c.OnSnapshot(217.0);
+        Assert(c.Phase == AdviceClientPhase.Active && c.LastStatus == AdviceSessionStatus.Active, "snapshot activates");
+
+        c.OnSessionState(AdviceSessionStatus.DisabledByHost, "DisabledByHost", 300.0);
+        Assert(c.Phase == AdviceClientPhase.Rejected && !c.ShouldSend(1000.0), "rejected stops retrying");
+        c.Start(1000.0);
+        Assert(c.Phase == AdviceClientPhase.Pending && c.ShouldSend(1000.0), "restart (view / HUD toggle) subscribes again");
+        c.Stop();
+        Assert(c.Phase == AdviceClientPhase.Idle && !c.ShouldSend(2000.0), "stop");
+    }
+
+    private static void TestAdviceScreenKinds()
+    {
+        Assert(AdviceScreenKinds.FromAdviceFor(null, inCombat: true) == AdviceScreenKind.Combat, "combat board");
+        Assert(AdviceScreenKinds.FromAdviceFor(null, inCombat: false) == AdviceScreenKind.None, "no screen out of combat");
+        Assert(AdviceScreenKinds.FromAdviceFor("map_select", false) == AdviceScreenKind.Map, "map");
+        Assert(AdviceScreenKinds.FromAdviceFor("rest_site", false) == AdviceScreenKind.Rest, "rest");
+        Assert(AdviceScreenKinds.FromAdviceFor("boss_relic", false) == AdviceScreenKind.Treasure, "boss relic is a treasure pick");
+        Assert(AdviceScreenKinds.FromAdviceFor("card_reward", true) == AdviceScreenKind.CardReward, "a screen outranks combat");
+        Assert(AdviceScreenKinds.FromAdviceFor("something_new", false) == AdviceScreenKind.None, "unknown screen");
+        Assert(AdviceScreenKinds.HostCanCompute(AdviceScreenKind.Map) && !AdviceScreenKinds.HostCanCompute(AdviceScreenKind.CardSelect),
+            "private prompts are not host-computable");
+    }
+
+    private static void TestAdviceWireSmallMessagesRoundTrip()
+    {
+        var sub = new AdviceSubscribeWire { ProtocolVersion = 1, Flags = 1, ClientSeatHint = 3, RequestedView = 2, ClientVersionTag = 0xBEEF };
+        var b1 = new BitBuffer();
+        AdviceSyncCodec.WriteSubscribe(b1, sub);
+        WireRead<AdviceSubscribeWire> rs = AdviceSyncCodec.ReadSubscribe(b1.Reader());
+        Assert(rs.Valid && rs.Value.Subscribed && rs.Value.ClientSeatHint == 3 && rs.Value.RequestedView == 2 && rs.Value.ClientVersionTag == 0xBEEF,
+            "subscribe round trip");
+        Assert(b1.BitCount == 8 + 8 + 4 + 4 + 16, "subscribe is 40 bits");
+
+        var st = new AdviceSessionStateWire { ProtocolVersion = 1, HostSessionId = 0xFFFFFFFE, Status = 2, AllowedScope = 2, ModelKind = 2, Reason = "server_offline" };
+        var b2 = new BitBuffer();
+        AdviceSyncCodec.WriteSessionState(b2, st);
+        WireRead<AdviceSessionStateWire> rst = AdviceSyncCodec.ReadSessionState(b2.Reader());
+        Assert(rst.Valid && rst.Value.HostSessionId == 0xFFFFFFFE && rst.Value.Status == 2 && rst.Value.AllowedScope == 2
+               && rst.Value.ModelKind == 2 && rst.Value.Reason == "server_offline", "session state round trip");
+
+        var pull = new AdvicePullRequestWire { ProtocolVersion = 1, HostSessionId = 42, ScreenKind = (byte)AdviceScreenKind.Shop, LocalSig = 0x80000001 };
+        var b3 = new BitBuffer();
+        AdviceSyncCodec.WritePullRequest(b3, pull);
+        WireRead<AdvicePullRequestWire> rp = AdviceSyncCodec.ReadPullRequest(b3.Reader());
+        Assert(rp.Valid && rp.Value.HostSessionId == 42 && rp.Value.ScreenKind == (byte)AdviceScreenKind.Shop && rp.Value.LocalSig == 0x80000001,
+            "pull request round trip");
+    }
+
+    private static AdviceSnapshotWire FullSnapshot()
+    {
+        var snap = new AdviceSnapshotWire
+        {
+            ProtocolVersion = 1,
+            HostSessionId = 0xDEADBEEF,
+            Seq = 0x00FFFFFF,
+            BoardEpoch = ulong.MaxValue - 3,
+            Flags = AdviceSnapshotWire.FlagInCombat | AdviceSnapshotWire.FlagGlobalSupported | AdviceSnapshotWire.FlagVoteOpen,
+            ScreenKind = (byte)AdviceScreenKind.Combat,
+            VotedMask = 0b1010,
+        };
+        for (int i = 0; i < AdviceSyncCodec.MaxRecipientOptions; i++)
+        {
+            snap.RecipientOptions.Add(new WireOptionEntry
+            {
+                Label = $"痛击 → 小啃兽 #{i}",
+                Action = i == 7 ? "end_turn" : "play",
+                CardIndex = (sbyte)(i - 1),
+                TargetIndex = -1,
+                AllyIndex = 3,
+                Slot = -128,
+                Col = 127,
+                Row = (sbyte)-i,
+                ProbPermille = (ushort)(1000 - i),
+                IsBest = i == 0,
+                IsWait = i == 6,
+            });
+        }
+        for (int i = 0; i < AdviceSyncCodec.MaxTeamMoves; i++)
+        {
+            snap.TeamMoves.Add(new WireTeamMoveEntry { Seat = (byte)(i % 4), SeatName = $"P{i}", IsAi = i % 2 == 1, Label = $"Strike {i}", ProbPermille = (ushort)(i * 100) });
+        }
+        for (int p = 0; p < AdviceSyncCodec.MaxPartners; p++)
+        {
+            var partner = new WirePartnerEntry
+            {
+                Seat = (byte)p,
+                Name = $"AI-{p}",
+                Status = (byte)(p % 5),
+                Hold = (byte)(p % 3),
+                WaitForName = p == 1 ? "Alice" : "",
+                WaitForSeat = p == 1 ? (byte)0 : AdviceSyncCodec.NoSeat,
+                WaitForLabel = p == 1 ? "Bash → Nibbit" : "",
+                HistoryLine = $"Recent: Defend {p}",
+            };
+            for (int j = 0; j < AdviceSyncCodec.MaxPartnerOptions; j++)
+            {
+                partner.Options.Add(new WireOptionEntry { Label = $"opt{j}", ProbPermille = (ushort)(j * 250), IsWait = j == 0, IsBest = j == 0 });
+            }
+            snap.Partners.Add(partner);
+        }
+        return snap;
+    }
+
+    private static void TestAdviceWireSnapshotRoundTrip()
+    {
+        AdviceSnapshotWire snap = FullSnapshot();
+        var buf = new BitBuffer();
+        AdviceSyncCodec.WriteSnapshot(buf, snap);
+        WireRead<AdviceSnapshotWire> read = AdviceSyncCodec.ReadSnapshot(buf.Reader());
+        AdviceSnapshotWire r = read.Value;
+        Assert(read.Valid, "full snapshot is valid");
+        Assert(r.HostSessionId == 0xDEADBEEF && r.Seq == 0x00FFFFFF && r.BoardEpoch == ulong.MaxValue - 3, "header");
+        Assert(r.InCombat && r.GlobalSupported && !r.CommOn && !r.Unsupported && r.VoteOpen, "flags");
+        Assert(r.ScreenKind == (byte)AdviceScreenKind.Combat && r.VotedMask == 0b1010, "screen kind and voted mask");
+        Assert(r.RecipientOptions.Count == 8 && r.TeamMoves.Count == 8 && r.Partners.Count == 4, "list counts");
+        for (int i = 0; i < 8; i++)
+        {
+            WireOptionEntry a = snap.RecipientOptions[i], b = r.RecipientOptions[i];
+            Assert(a.Label == b.Label && a.Action == b.Action && a.CardIndex == b.CardIndex && a.TargetIndex == b.TargetIndex
+                   && a.AllyIndex == b.AllyIndex && a.Slot == b.Slot && a.Col == b.Col && a.Row == b.Row
+                   && a.ProbPermille == b.ProbPermille && a.IsBest == b.IsBest && a.IsWait == b.IsWait, $"option {i} (incl. negative sbytes)");
+        }
+        for (int i = 0; i < 8; i++)
+        {
+            WireTeamMoveEntry a = snap.TeamMoves[i], b = r.TeamMoves[i];
+            Assert(a.Seat == b.Seat && a.SeatName == b.SeatName && a.IsAi == b.IsAi && a.Label == b.Label && a.ProbPermille == b.ProbPermille, $"team move {i}");
+        }
+        for (int p = 0; p < 4; p++)
+        {
+            WirePartnerEntry a = snap.Partners[p], b = r.Partners[p];
+            Assert(a.Seat == b.Seat && a.Name == b.Name && a.Status == b.Status && a.Hold == b.Hold && a.WaitForName == b.WaitForName
+                   && a.WaitForSeat == b.WaitForSeat && a.WaitForLabel == b.WaitForLabel && a.HistoryLine == b.HistoryLine
+                   && b.Options.Count == 4 && b.Options[0].IsWait && b.Options[3].ProbPermille == 750, $"partner {p}");
+        }
+        Assert(buf.Remaining == 0, "reader consumed exactly what the writer wrote");
+
+        var empty = new AdviceSnapshotWire { ProtocolVersion = 1, HostSessionId = 1, Seq = 1, Flags = AdviceSnapshotWire.FlagUnsupported, ScreenKind = (byte)AdviceScreenKind.CardSelect };
+        var eb = new BitBuffer();
+        AdviceSyncCodec.WriteSnapshot(eb, empty);
+        WireRead<AdviceSnapshotWire> er = AdviceSyncCodec.ReadSnapshot(eb.Reader());
+        Assert(er.Valid && er.Value.Unsupported && er.Value.RecipientOptions.Count == 0 && er.Value.Partners.Count == 0, "unsupported empty snapshot");
+    }
+
+    private static void TestAdviceWireWriterCaps()
+    {
+        AdviceSnapshotWire snap = FullSnapshot();
+        for (int i = 0; i < 5; i++)
+        {
+            snap.RecipientOptions.Add(new WireOptionEntry { Label = "extra" });
+            snap.TeamMoves.Add(new WireTeamMoveEntry { Label = "extra" });
+            snap.Partners.Add(new WirePartnerEntry { Name = "extra" });
+        }
+        snap.Partners[0].Options.Add(new WireOptionEntry { Label = "fifth" });
+        snap.RecipientOptions[0].Label = new string('x', 200);
+        snap.RecipientOptions[0].Action = new string('a', 40);
+        snap.RecipientOptions[0].ProbPermille = 1023;
+        snap.Partners[0].HistoryLine = new string('h', 500);
+        snap.Partners[0].Name = new string('n', 90);
+        var buf = new BitBuffer();
+        AdviceSyncCodec.WriteSnapshot(buf, snap);
+        WireRead<AdviceSnapshotWire> read = AdviceSyncCodec.ReadSnapshot(buf.Reader());
+        AdviceSnapshotWire r = read.Value;
+        Assert(read.Valid, "capped snapshot stays valid (writer clamps permille)");
+        Assert(r.RecipientOptions.Count == 8 && r.TeamMoves.Count == 8 && r.Partners.Count == 4 && r.Partners[0].Options.Count == 4,
+            "writer caps 8 options / 8 team moves / 4 partners / 4 partner options");
+        Assert(r.RecipientOptions[0].Label.Length == AdviceSyncCodec.LabelCap && r.RecipientOptions[0].Action.Length == AdviceSyncCodec.ActionCap,
+            "labels and actions cut to their caps");
+        Assert(r.RecipientOptions[0].ProbPermille == 1000, "permille clamped to 1000");
+        Assert(r.Partners[0].HistoryLine.Length == AdviceSyncCodec.HistoryCap && r.Partners[0].Name.Length == AdviceSyncCodec.NameCap,
+            "history and names cut");
+        Assert(AdviceSyncCodec.Cap(null, 5) == "" && AdviceSyncCodec.Cap("abc", 5) == "abc" && AdviceSyncCodec.Cap("abcdef", 3) == "abc", "Cap");
+    }
+
+    /// <summary>A hostile / newer peer's snapshot: 15 options, an over-long label, then
+    /// valid team moves -- written bit by bit, bypassing the writer's caps.</summary>
+    private static void TestAdviceWireReaderValidation()
+    {
+        var w = new BitBuffer();
+        w.WriteBits(1, 8);            // protocol
+        w.WriteBits(7, 32);           // session
+        w.WriteBits(3, 24);           // seq
+        w.WriteULong(9);              // epoch
+        w.WriteBits(0, 8);            // flags
+        w.WriteBits((uint)AdviceScreenKind.Map, 4);
+        w.WriteBits(0, 4);            // voted
+        w.WriteBits(15, 4);           // 15 recipient options (cap 8)
+        for (int i = 0; i < 15; i++)
+        {
+            w.WriteString(i == 0 ? new string('L', 300) : $"o{i}");
+            w.WriteString("choose");
+            for (int k = 0; k < 6; k++)
+            {
+                w.WriteBits(0xFF, 8); // all -1
+            }
+            w.WriteBits(500, 10);
+            w.WriteBool(i == 0);
+            w.WriteBool(false);
+        }
+        w.WriteBits(1, 4);            // one team move after the overlong list
+        w.WriteBits(2, 4);
+        w.WriteBool(true);
+        w.WriteBits(250, 10);
+        w.WriteString("Bob");
+        w.WriteString("Shiv");
+        w.WriteBits(0, 4);            // no partners
+        WireRead<AdviceSnapshotWire> read = AdviceSyncCodec.ReadSnapshot(w.Reader());
+        AdviceSnapshotWire r = read.Value;
+        Assert(read.Valid, "over-long list is truncated, not invalid");
+        Assert(r.RecipientOptions.Count == 8 && r.RecipientOptions[7].Label == "o7", "reader keeps the first 8 options");
+        Assert(r.RecipientOptions[0].Label.Length == AdviceSyncCodec.LabelCap, "reader cuts an over-long label");
+        Assert(r.RecipientOptions[1].CardIndex == -1 && r.RecipientOptions[1].Row == -1, "0xFF decodes to -1");
+        Assert(r.TeamMoves.Count == 1 && r.TeamMoves[0].Seat == 2 && r.TeamMoves[0].SeatName == "Bob" && r.TeamMoves[0].Label == "Shiv",
+            "stream stays aligned after the dropped options");
+
+        // Enum ranges: each out-of-range value makes the message invalid (the receiver drops it).
+        var badState = new BitBuffer();
+        AdviceSyncCodec.WriteSessionState(badState, new AdviceSessionStateWire { ProtocolVersion = 1, Status = 9 });
+        Assert(!AdviceSyncCodec.ReadSessionState(badState.Reader()).Valid, "session status 9 invalid");
+        var badScope = new BitBuffer();
+        AdviceSyncCodec.WriteSessionState(badScope, new AdviceSessionStateWire { ProtocolVersion = 1, Status = 2, AllowedScope = 5 });
+        Assert(!AdviceSyncCodec.ReadSessionState(badScope.Reader()).Valid, "share scope 5 invalid");
+
+        AdviceSnapshotWire snap = FullSnapshot();
+        snap.Partners[2].Status = 7;
+        var badPartner = new BitBuffer();
+        AdviceSyncCodec.WriteSnapshot(badPartner, snap);
+        Assert(!AdviceSyncCodec.ReadSnapshot(badPartner.Reader()).Valid, "partner status 7 invalid");
+
+        snap = FullSnapshot();
+        snap.ScreenKind = 14;
+        var badKind = new BitBuffer();
+        AdviceSyncCodec.WriteSnapshot(badKind, snap);
+        Assert(!AdviceSyncCodec.ReadSnapshot(badKind.Reader()).Valid, "screen kind 14 invalid");
+
+        snap = FullSnapshot();
+        snap.TeamMoves[0].Seat = 9;
+        var badSeat = new BitBuffer();
+        AdviceSyncCodec.WriteSnapshot(badSeat, snap);
+        Assert(!AdviceSyncCodec.ReadSnapshot(badSeat.Reader()).Valid, "team move seat 9 invalid");
+
+        var badPull = new BitBuffer();
+        AdviceSyncCodec.WritePullRequest(badPull, new AdvicePullRequestWire { ProtocolVersion = 1, ScreenKind = 15 });
+        Assert(!AdviceSyncCodec.ReadPullRequest(badPull.Reader()).Valid, "pull screen kind 15 invalid");
+
+        var badView = new BitBuffer();
+        AdviceSyncCodec.WriteSubscribe(badView, new AdviceSubscribeWire { ProtocolVersion = 1, Flags = 1, RequestedView = 9 });
+        Assert(!AdviceSyncCodec.ReadSubscribe(badView.Reader()).Valid, "requested view 9 invalid");
+    }
+
+    private static void TestAdviceWireTruncated()
+    {
+        var buf = new BitBuffer();
+        AdviceSyncCodec.WriteSnapshot(buf, FullSnapshot());
+        BitBuffer cut = buf.Truncated(buf.BitCount / 2);
+        AssertThrows<EndOfStreamException>(() => AdviceSyncCodec.ReadSnapshot(cut.Reader()), "half a snapshot throws instead of decoding garbage");
+        var header = buf.Truncated(40);
+        AssertThrows<EndOfStreamException>(() => AdviceSyncCodec.ReadSnapshot(header.Reader()), "header-only snapshot throws");
+    }
+
+    /// <summary>LSB-first bit buffer with sts2 PacketWriter semantics (strings: 32-bit
+    /// UTF-8 byte count, then the bytes).</summary>
+    private sealed class BitBuffer : IAdviceBitWriter, IAdviceBitReader
+    {
+        private readonly List<bool> _bits = new();
+        private int _pos;
+
+        public int BitCount => _bits.Count;
+        public int Remaining => _bits.Count - _pos;
+
+        public BitBuffer Reader()
+        {
+            _pos = 0;
+            return this;
+        }
+
+        public BitBuffer Truncated(int bits)
+        {
+            var b = new BitBuffer();
+            b._bits.AddRange(_bits.GetRange(0, Math.Min(bits, _bits.Count)));
+            return b;
+        }
+
+        public void WriteBits(uint value, int bits)
+        {
+            for (int i = 0; i < bits; i++)
+            {
+                _bits.Add(((value >> i) & 1) != 0);
+            }
+        }
+
+        public void WriteULong(ulong value)
+        {
+            WriteBits((uint)value, 32);
+            WriteBits((uint)(value >> 32), 32);
+        }
+
+        public void WriteBool(bool value) => _bits.Add(value);
+
+        public void WriteString(string value)
+        {
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(value);
+            WriteBits((uint)bytes.Length, 32);
+            foreach (byte b in bytes)
+            {
+                WriteBits(b, 8);
+            }
+        }
+
+        public uint ReadBits(int bits)
+        {
+            if (_pos + bits > _bits.Count)
+            {
+                throw new EndOfStreamException("read past the end of the packet");
+            }
+            uint v = 0;
+            for (int i = 0; i < bits; i++)
+            {
+                if (_bits[_pos++])
+                {
+                    v |= 1u << i;
+                }
+            }
+            return v;
+        }
+
+        public ulong ReadULong() => ReadBits(32) | ((ulong)ReadBits(32) << 32);
+
+        public bool ReadBool() => ReadBits(1) != 0;
+
+        public string? ReadString()
+        {
+            int n = (int)ReadBits(32);
+            if (n < 0 || n > Remaining / 8)
+            {
+                throw new EndOfStreamException("string longer than the packet");
+            }
+            var bytes = new byte[n];
+            for (int i = 0; i < n; i++)
+            {
+                bytes[i] = (byte)ReadBits(8);
+            }
+            return System.Text.Encoding.UTF8.GetString(bytes);
+        }
     }
 }

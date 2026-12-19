@@ -30,7 +30,6 @@ from spire_coop.multiplayer.rl.ppo_pool import (
     MpPPOPoolConfig,
     compute_treasure_vote_collision_reward,
 )
-from spire_coop.multiplayer.rl.trainer import _build_actor_optimizer
 
 
 class _FakeFrame:
@@ -203,28 +202,3 @@ def test_ppo_treasure_collision_reward() -> None:
         event_flags=int(EventFlag.SHARED),
     )
     assert compute_treasure_vote_collision_reward(f_evt, 1, 0, leg_e, 0.05) == 0.0
-
-
-def test_actor_optimizer_opt_vote_lr_mult() -> None:
-    stu = _DummyStudent()
-
-    opt_def = _build_actor_optimizer(stu, lr_base=1e-5, lr_mp=5e-5, opt_vote_lr_mult=1.0)
-    names_def = [pg["name"] for pg in opt_def.param_groups]
-    assert names_def == ["mp_new", "solo_base"]
-    assert opt_def.param_groups[0]["lr"] == pytest.approx(5e-5)
-
-    opt_boost = _build_actor_optimizer(stu, lr_base=1e-5, lr_mp=5e-5, opt_vote_lr_mult=10.0)
-    by_name = {pg["name"]: pg for pg in opt_boost.param_groups}
-    assert set(by_name.keys()) == {"mp_opt_vote", "mp_new", "solo_base"}
-    assert by_name["mp_opt_vote"]["lr"] == pytest.approx(5e-4)
-    assert by_name["mp_new"]["lr"] == pytest.approx(5e-5)
-    assert by_name["solo_base"]["lr"] == pytest.approx(1e-5)
-
-    seen_ids: list[int] = []
-    for pg in opt_boost.param_groups:
-        seen_ids.extend(id(p) for p in pg["params"])
-    assert len(seen_ids) == len(set(seen_ids)) == sum(1 for _ in stu.parameters())
-    assert {id(p) for p in by_name["mp_opt_vote"]["params"]} == {id(stu.opt_vote_proj.weight)}
-
-    with pytest.raises(ValueError):
-        _build_actor_optimizer(stu, lr_base=1e-5, lr_mp=5e-5, opt_vote_lr_mult=0.0)

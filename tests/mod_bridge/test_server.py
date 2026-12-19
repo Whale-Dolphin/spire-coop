@@ -608,3 +608,14 @@ def test_build_top_k_drops_masked_actions_so_reply_is_strict_json():
     top = _build_top_k(probs, 5, False, k=5, logits=logits)
     assert [c["action_index"] for c in top] == [0, 2, 3]
     json.dumps(top, allow_nan=False)
+
+
+def test_reconnect_clears_previous_episode():
+    backend = DummyPolicyBackend()
+    server = MultiplayerInferenceServer(backend, HandshakeExpectation(vocab_hash=100), port=0)
+    hello = encode_message(WireMessageType.HELLO, _hello())
+    asyncio.run(_exchange(server, hello))
+    asyncio.run(_exchange(server, encode_message(WireMessageType.HELLO, _hello(vocab_hash=999))))
+    assert backend.episode_resets == 0
+    asyncio.run(_exchange(server, hello))
+    assert backend.episode_resets == 1

@@ -75,6 +75,7 @@ class MultiplayerInferenceServer:
         self._intention_cache: dict[int, dict[str, Any]] = {}
         self._assist = assist if assist is not None else AssistConfig()
         self._roles = SeatRoles()
+        self._had_client = False
         # (seat, vote-screen key) -> monotonic time the seat first asked on that screen.
         self._vote_first_seen: dict[tuple[int, tuple[int, ...]], float] = {}
         self._log_decisions = bool(log_decisions)
@@ -161,6 +162,10 @@ class MultiplayerInferenceServer:
                     await write_envelope(writer, WireMessageType.HELLO_ACK, ack)
                     if err is not None:
                         break
+                    if self._had_client:
+                        self._backend.reset_episode()
+                        self._roles.reset()
+                    self._had_client = True
                     handshaked = True
                     continue
 

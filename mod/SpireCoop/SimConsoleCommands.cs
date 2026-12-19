@@ -22,9 +22,9 @@ public class SpireMentorConsoleCmd : AbstractConsoleCmd
 {
     public override string CmdName => "spirementor";
 
-    public override string Args => "[mode off|advisor|hints|coach] [attach] [speed <0.1-8.0>] [hud on|off] [log] [bugreport [note...]] [waitmult <f>] [animmult <f>]";
+    public override string Args => "[mode off|advisor|hints|coach] [speed <0.1-8.0>] [hud on|off] [log] [bugreport [note...]]";
 
-    public override string Description => L10n.T("Spire Mentor control: show status, switch mode, hand the run to Autopilot, set game speed / HUD / autopilot multipliers.");
+    public override string Description => L10n.T("Spire Mentor control: show status, switch mode, set game speed / HUD, open the log or a bug report.");
 
     public override bool IsNetworked => false;
 
@@ -35,8 +35,7 @@ public class SpireMentorConsoleCmd : AbstractConsoleCmd
         if (args.Length == 0)
         {
             return new CmdResult(success: true,
-                $"mode={SimRuntime.Mode} style={SimRuntime.Style} speed={SimSpeed.Current:0.0}x hud={(SpireMentorModConfig.ShowHud ? "on" : "off")} " +
-                $"waitmult={SimRuntime.WaitMultiplier:0.###} animmult={SimRuntime.AnimMultiplier:0.###}");
+                $"mode={SimRuntime.Mode} style={SimRuntime.Style} speed={SimSpeed.Current:0.0}x hud={(SpireMentorModConfig.ShowHud ? "on" : "off")} ");
         }
 
         string sub = args[0].ToLowerInvariant();
@@ -45,8 +44,6 @@ public class SpireMentorConsoleCmd : AbstractConsoleCmd
         {
             case "mode":
                 return SetMode(value);
-            case "attach":
-                return Attach();
             case "speed":
                 if (!TryParseFloat(value, out float speed))
                 {
@@ -76,20 +73,6 @@ public class SpireMentorConsoleCmd : AbstractConsoleCmd
                 SimBugReport.SendNow(string.Join(" ", args, 1, args.Length - 1));
                 return new CmdResult(success: true,
                     SimBugReport.Site != null ? L10n.T("sending a bug report (see the action log)") : L10n.T("saving a bug report (see the action log)"));
-            case "waitmult":
-                if (!TryParseFloat(value, out float wait) || wait <= 0f)
-                {
-                    return new CmdResult(success: false, L10n.F("usage: {0}", "spirementor waitmult <positive float>"));
-                }
-                SimRuntime.WaitMultiplier = wait;
-                return new CmdResult(success: true, L10n.F("waitmult -> {0:0.###} (applies while Autopilot)", wait));
-            case "animmult":
-                if (!TryParseFloat(value, out float anim) || anim <= 0f)
-                {
-                    return new CmdResult(success: false, L10n.F("usage: {0}", "spirementor animmult <positive float>"));
-                }
-                SimRuntime.AnimMultiplier = anim;
-                return new CmdResult(success: true, L10n.F("animmult -> {0:0.###} (applies while Autopilot)", anim));
             default:
                 return new CmdResult(success: false, L10n.F("unknown subcommand '{0}'. {1}", sub, Args));
         }
@@ -100,7 +83,7 @@ public class SpireMentorConsoleCmd : AbstractConsoleCmd
         if (args.Length <= 1)
         {
             return CompleteArgument(
-                ["mode", "attach", "speed", "hud", "log", "waitmult", "animmult"],
+                ["mode", "speed", "hud", "log", "bugreport"],
                 [], args.Length == 1 ? args[0] : "");
         }
         if (args.Length == 2)
@@ -121,59 +104,25 @@ public class SpireMentorConsoleCmd : AbstractConsoleCmd
 
     private static CmdResult SetMode(string? value)
     {
-        // Leaving Autopilot stops the slayer rather than being refused --
-        // `auto_start=true` persists in SpireMentor.conf between a sweep and a
-        // human session, and the old refusal left the player stuck with the
-        // AI's game modifiers.
         string? target = value?.ToLowerInvariant();
-        // Only a valid target stops the slayer -- a typo must not silently
-        // end an autopilot session.
         AdviceStyle? style = CoachStyle.Parse(target);
-        string note = (target == "off" || target == "advisor" || style != null) && MainFile.StopAutopilot()
-            ? L10n.T(" (autopilot stopped)")
-            : "";
         if (style is AdviceStyle s)
         {
             SimRuntime.SetModeAndStyle(SimMode.Advisor, s);
-            return new CmdResult(success: true, $"mode -> Advisor, style -> {s}{note}");
+            return new CmdResult(success: true, $"mode -> Advisor, style -> {s}");
         }
         switch (target)
         {
             case "off":
                 SimRuntime.Mode = SimMode.Off;
-                return new CmdResult(success: true, $"mode -> Off{note}");
+                return new CmdResult(success: true, $"mode -> Off");
             case "advisor":
                 // Keeps the current style (hints / coach pick one explicitly).
                 SimRuntime.Mode = SimMode.Advisor;
-                return new CmdResult(success: true, $"mode -> Advisor ({SimRuntime.Style}){note}");
-            case "autopilot":
-                return new CmdResult(success: false,
-                    L10n.T("Autopilot starts new runs only with auto_start=true in SpireMentor.conf at launch; 'spirementor attach' hands it the run in progress."));
+                return new CmdResult(success: true, $"mode -> Advisor ({SimRuntime.Style})");
             default:
                 return new CmdResult(success: false, L10n.F("usage: {0}", "spirementor mode off|advisor|hints|coach"));
         }
-    }
-
-    /// <summary>
-    /// Hands the run in progress to Autopilot (MainFile.AttachAutopilot): the
-    /// connected bridge agent plays it from here. The way back after F8, and
-    /// how to start a bridge agent on floor 35 without replaying floors 1-34.
-    /// </summary>
-    private static CmdResult Attach()
-    {
-        AttachRefusal? refusal;
-        try
-        {
-            refusal = MainFile.AttachAutopilot();
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"Attach failed: {ex}");
-            return new CmdResult(success: false, L10n.T("Autopilot could not attach (see the log)."));
-        }
-        return refusal is AttachRefusal r
-            ? new CmdResult(success: false, AutopilotAttach.Message(r))
-            : new CmdResult(success: true, L10n.T("Autopilot attached: the bridge agent plays this run from here."));
     }
 
     private static bool TryParseFloat(string? value, out float result)

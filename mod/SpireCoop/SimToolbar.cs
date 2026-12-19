@@ -5,7 +5,7 @@
 // relic tray, and in co-op the player list under it -- and the old 14-button
 // strip there covered both and clipped at narrow windows. The badge says the
 // state at a glance: the mode's colour and word (Off / Coach / Hints / AI
-// playing / Autobattle / Autopilot), a "thinking" indicator (cycling dots,
+// playing / Autobattle), a "thinking" indicator (cycling dots,
 // still with "Reduce combat effects"), and the engine-build counter.
 //
 // Clicking it opens a popover, grouped by job, every entry with its hotkey:
@@ -13,11 +13,11 @@
 //   This decision  Peek (F5) · Let AI pick (F6)
 //   Autoplay       Autobattle (Shift+F7) · AI plays until stopped (F7)
 //   Speed          - Nx +  (F9 / F10)
-//   More           Rewind ▾ · Panels ▾ · Workbench ▾ (+ extension buttons)
+//   More           Rewind ▾ · Panels ▾ (+ extension buttons)
 // with a header saying, in the player's words, what the advisor is doing
 // (MentorBadge.cs). Contextual controls live next to the badge, not in the
 // popover, and only while they apply: "Partner go" (a combat with AI
-// partners) and, while the AI plays (F7, autobattle, Autopilot), an amber
+// partners) and, while the AI plays (F7, autobattle), an amber
 // "AI is playing — Stop (F7)" button plus an amber frame round the screen
 // edge, so nobody can miss who is playing.
 //
@@ -115,7 +115,6 @@ internal sealed class SimToolbar
     private Button? _aiAuto;
     private Label? _speedLabel;
     private HBoxContainer? _moreRow;
-    private Button? _exitFullscreen;
     private readonly List<MenuButton> _menus = new();
     private readonly Dictionary<string, Button> _extensions = new();
 
@@ -312,9 +311,6 @@ internal sealed class SimToolbar
             {
                 Name = "SpireMentorToolbarLayer",
                 Layer = 98,
-                // Panels outside the game: the frame draws the toolbar; this
-                // one only ticks (OnFrameUiModeChanged flips it).
-                Visible = !FrameLink.UiOutside,
             };
 
             // The "AI is playing" frame round the screen edge: first, so it
@@ -391,22 +387,11 @@ internal sealed class SimToolbar
         row.AddThemeConstantOverride("separation", 6);
 
         _stop = SimUiKit.MakeButton(L10n.T("AI is playing — Stop (F7)"),
-            L10n.T("The AI is playing: stop it and take the controls back (F7 stops F7 and autobattle, Shift+F7 autobattle; F8 takes over from Autopilot)"),
+            L10n.T("The AI is playing: stop it and take the controls back (F7 stops F7 and autobattle, Shift+F7 autobattle)"),
             () => SimActions.StopAi("The Stop button"), SetHint);
         SimUiKit.SetLit(_stop, AiColor);
         _stop.Visible = false;
         row.AddChild(_stop);
-
-        // The way back to the panels around the game, beside the badge like
-        // the frame's own Fullscreen button -- in the badge's menu, players
-        // went hunting through Panels for it. Framed fullscreen it reads
-        // "Exit fullscreen"; with the frame closed (the panels in a plain
-        // game window) "Panels beside the game" (RefreshPanelsButton).
-        _exitFullscreen = SimUiKit.MakeButton(L10n.T(FrameLaunchRules.ExitFullscreenLabel),
-            L10n.T("Back to the window with the panels around the game: advice, coach and log beside it (Panels ▾ → Panels in their own window does the same)"),
-            () => SimFrameLauncher.SetWanted(true, _exitFullscreen?.Text ?? "Panels button"), SetHint);
-        _exitFullscreen.Visible = false;
-        row.AddChild(_exitFullscreen);
 
         // The drag handle: a Stop region of its own, so the badge keeps plain
         // click semantics.
@@ -481,7 +466,7 @@ internal sealed class SimToolbar
         foreach (MentorMode m in MentorModes.All)
         {
             MentorMode target = m;
-            Button segment = SimUiKit.MakeButton(MentorModes.Label(m, autopilot: false), ModeHint(m),
+            Button segment = SimUiKit.MakeButton(MentorModes.Label(m), ModeHint(m),
                 () => SimActions.SetMentorMode(target, "The Mode switch"), SetHint);
             _modeButtons[m] = segment;
             mode.AddChild(segment);
@@ -564,21 +549,7 @@ internal sealed class SimToolbar
                 new(L10n.T("Help  (F1)"), L10n.T("What everything does (F1)"), SimActions.ToggleHelp),
                 new(L10n.T("Settings"), L10n.T("Mod settings -- works mid-run (the main-menu page is run-locked)"), SimSettingsPanel.Instance.Toggle),
                 new(L10n.T("Report a bug  (Ctrl+Shift+B)"), L10n.T("Send this position and the logs to the developers, with a note on what went wrong"), SimActions.ReportBug),
-                // The panels in their own window around the game (the
-                // Spire Mentor frame; SimFrameLauncher): starts it, or,
-                // framed with the panels moved inside, moves them back out
-                // (this toolbar hides while they are outside, so the way
-                // back in is the frame's own Panels menu or closing it).
-                new(L10n.T("Panels in their own window"), L10n.T("Move these panels out of the game into a window around it (closing that window brings them back)"),
-                    () => SimFrameLauncher.SetWanted(true, "Toolbar")),
             ], SetHint));
-        AddMenu(SimUiKit.MakeMenuButton(L10n.T("Workbench"),
-            L10n.T("Open the workbench in your browser · Copy state (Ctrl+Shift+C) to paste a position into it"),
-            new SimUiKit.MenuEntry[]
-            {
-                new(L10n.T("Open workbench"), L10n.T("Open the workbench in your browser: logs, search tree, run tree"), () => SimWorkbenchLink.Open()),
-                new(L10n.T("Copy state  (Ctrl+Shift+C)"), L10n.T("Copy this position to the clipboard -- paste it into the workbench to replay it, branch it, or sweep it in SimLab"), SimActions.CopyState),
-            }, SetHint));
         AddSection(grid, L10n.T("More"), _moreRow);
 
         body.AddChild(grid);
@@ -677,7 +648,7 @@ internal sealed class SimToolbar
             MentorMode.Off => L10n.T("Turn the AI off: the game plays exactly as without the mod (F8 toggles)"),
             MentorMode.Coach => L10n.T("Coach: nothing shows before you act; Peek (F5) shows the next pick, and a note afterwards says where you differed from the AI"),
             MentorMode.Hints => L10n.T("Hints: the AI's opinion shows while you decide -- card scores, ranked moves, win chance, the route it likes"),
-            _ => L10n.T("AI plays: the AI plays this run until you stop it, handing back what it cannot play (same as F7; a config-armed Autopilot shows here too)"),
+            _ => L10n.T("AI plays: the AI plays this run until you stop it, handing back what it cannot play (same as F7)"),
         };
 
     // ------------------------------------------------------------------
@@ -832,12 +803,6 @@ internal sealed class SimToolbar
             // Speed, autoplay, partners and the build counter raise no
             // Changed event; poll them.
             Refresh();
-            // Framed: feed the frame's toolbar in both UI modes (FrameLink
-            // dedups unchanged snapshots).
-            if (FrameLink.Framed)
-            {
-                FrameLink.PublishUi(FrameSnapshot());
-            }
         }
         catch (Exception ex)
         {
@@ -852,8 +817,6 @@ internal sealed class SimToolbar
         return new BadgeState(
             MentorModes.Current((SimModeLite)(int)mode, SimRuntime.Style,
                 mode == SimMode.Advisor && SimRuntime.AdvisorAutoplayArmed, autobattle),
-            Autopilot: mode == SimMode.Autopilot,
-            AutopilotEngaged: SimRuntime.AutopilotEngaged,
             Autobattle: autobattle,
             Advisor: ShownAdvisorStatus(),
             BuildElapsed: BuildElapsed(),
@@ -865,9 +828,9 @@ internal sealed class SimToolbar
     private AdvisorStatusLite ShownAdvisorStatus() =>
         _thinking.Shown((AdvisorStatusLite)(int)_advisorStatus, DateTime.UtcNow);
 
-    /// <summary>The AI itself is playing: F7, autobattle, or an engaged Autopilot.</summary>
+    /// <summary>The AI itself is playing: F7 or autobattle.</summary>
     private static bool AiPlaying(in BadgeState s) =>
-        s.AutopilotEngaged || (!s.Autopilot && (s.Mode == MentorMode.AiPlays || s.Autobattle));
+        s.Mode == MentorMode.AiPlays || s.Autobattle;
 
     private static Color ModeColor(MentorMode mode) =>
         mode switch
@@ -892,12 +855,12 @@ internal sealed class SimToolbar
         {
             string arrow = hidden ? "" : _expanded ? "▾ " : "▸ ";
             string badgeText = MentorBadge.Text(s, _dotFrame, SpireMentorModConfig.ReduceEffects);
-            if (!hidden && MpTeamView.IsMultiplayer && s.Mode != MentorMode.Off && !aiPlaying && !s.Autopilot)
+            if (!hidden && MpTeamView.IsMultiplayer && s.Mode != MentorMode.Off && !aiPlaying)
             {
                 badgeText += $" · {MpAdviceViews.Describe(MpTeamView.CurrentView)}";
             }
             SetText(_badge!, arrow + badgeText);
-            Color accent = aiPlaying || s.Autopilot ? AiColor : ModeColor(s.Mode);
+            Color accent = aiPlaying ? AiColor : ModeColor(s.Mode);
             if (_badgeAccent != accent)
             {
                 _badgeAccent = accent;
@@ -920,17 +883,6 @@ internal sealed class SimToolbar
         {
             SetVisible(_aiFrame!, aiPlaying);
         }
-        if (Valid(_exitFullscreen))
-        {
-            string? label = FrameLaunchRules.PanelsButtonLabel(FrameLink.Framed, FrameLink.UiOutside,
-                SimFrameLauncher.Supported, SimFrameLauncher.Shipped, SimFrameLauncher.Harness);
-            SetVisible(_exitFullscreen!, label != null);
-            if (label != null)
-            {
-                SetText(_exitFullscreen!, L10n.T(label));
-            }
-        }
-
         bool open = _expanded && !hidden;
         if (Valid(_popover))
         {
@@ -963,7 +915,7 @@ internal sealed class SimToolbar
             {
                 continue;
             }
-            SetText(button, MentorModes.Label(m, s.Autopilot));
+            SetText(button, MentorModes.Label(m));
             Lit(button, m == s.Mode ? ModeColor(m) : null);
         }
 
@@ -993,9 +945,11 @@ internal sealed class SimToolbar
 
         bool advisor = mode == SimMode.Advisor;
         SetDisabled(_peek, !SimRuntime.CoachStyleActive);
-        SetDisabled(_aiOnce, !advisor);
-        SetDisabled(_autobattle, !advisor);
-        SetDisabled(_aiAuto, !advisor);
+        // A co-op friend on the host's advice may look, not let the AI play.
+        bool canPlay = advisor && !SimActions.HostSyncOnly;
+        SetDisabled(_aiOnce, !canPlay);
+        SetDisabled(_autobattle, !canPlay);
+        SetDisabled(_aiAuto, !canPlay);
         bool plainAuto = advisor && SimRuntime.AdvisorAutoplayArmed && !s.Autobattle;
         SetText(_autobattle, s.Autobattle ? L10n.T("Stop autobattle  Shift+F7") : L10n.T("Autobattle  Shift+F7"));
         Lit(_autobattle, s.Autobattle ? AiColor : null);
@@ -1205,72 +1159,6 @@ internal sealed class SimToolbar
         {
             button.Disabled = disabled;
         }
-    }
-
-    /// <summary>The panels moved into or out of the game (FrameLink). Main thread.</summary>
-    public void OnFrameUiModeChanged()
-    {
-        if (_layer != null && GodotObject.IsInstanceValid(_layer))
-        {
-            _layer.Visible = !FrameLink.UiOutside;
-        }
-        Refresh();
-    }
-
-    /// <summary>Everything the toolbar shows, for the frame's toolbar
-    /// (FrameLink `ui`). Main thread (reads Godot-side state).</summary>
-    private object FrameSnapshot()
-    {
-        SimMode mode = SimRuntime.Mode;
-        BadgeState s = State();
-        IReadOnlyList<SimAiPartner> partners = SimAiPartner.All;
-        bool partnerShow = partners.Count > 0 && CombatManager.Instance.IsInProgress;
-        SimAiPartner? waiting = partnerShow
-            ? partners.FirstOrDefault(p => p.Brain.Waiting != PartnerWait.None)
-            : null;
-        // The badge's words first (dots still: the frame dedups snapshots and
-        // moving dots would resend one every half second), then the sentence,
-        // the footer and the note.
-        var statusLines = new List<string>
-        {
-            MentorBadge.Text(s, 0, still: true),
-            MentorBadge.Status(s),
-            FooterInfo(),
-        };
-        if (SimRuntime.Mode != SimMode.Off && !string.IsNullOrEmpty(_note))
-        {
-            statusLines.Add(_note);
-        }
-        string status = string.Join("\n", statusLines.Where(line => line.Length > 0));
-        return new
-        {
-            mode = mode.ToString().ToLowerInvariant(),
-            mode_name = mode == SimMode.Off ? L10n.T("AI off") : CoachStyle.ModeName((SimModeLite)(int)mode, SimRuntime.Style),
-            // The badge's Mode switch: off / coach / hints / aiplays.
-            mentor_mode = s.Mode.ToString().ToLowerInvariant(),
-            power_label = CoachStyle.PowerLabel((SimModeLite)(int)mode),
-            style_label = CoachStyle.StyleLabel(SimRuntime.Style),
-            coach_style = SimRuntime.CoachStyleActive,
-            takeover_enabled = mode == SimMode.Advisor,
-            autoplay_armed = SimRuntime.AdvisorAutoplayArmed,
-            autobattle_on = SimAdvisor.Instance.AutobattleOn,
-            speed = SpeedSteps.Label(SimSpeed.Desired),
-            partner_go = new
-            {
-                show = partnerShow,
-                waiting = waiting != null,
-                seconds = waiting?.Brain.HoldSecondsLeft ?? 0,
-            },
-            advisor_status = ShownAdvisorStatus().ToString().ToLowerInvariant(),
-            build_elapsed = _advisorStatus == SimAdvisorStatus.Building ? BuildElapsed() : null,
-            hud_shown = SpireMentorModConfig.ShowHud,
-            hidden = SimUiHide.Hidden,
-            last_action = _lastActionSummary,
-            note = _note,
-            // In the player's words (MentorBadge.Status), multi-line.
-            status,
-            ui_outside = FrameLink.UiOutside,
-        };
     }
 
     private static void RunOnMainThread(Action action)

@@ -52,6 +52,18 @@ internal static partial class ZhText
         ("Team view: each % is a share of the whole team's next move.", "全局视图：每个 % 为占全队下一步的比例（全队归一化）。"),
         ("Team view needs a team model; showing your seat only.", "全局视图需要全队模型；当前只显示你的座位。"),
         ("Waiting for host advice sync...", "等待房主同步 AI 建议…"),
+        ("waiting for {0} to play first: {1}", "正在等 {0} 先打：{1}"),
+        ("waiting for {0} to vote", "正在等 {0} 投票"),
+        ("you", "你"),
+        ("The host's AI server is offline; waiting for it to come back...", "房主的 AI 服务已离线，等待恢复…"),
+        ("No update from the host for a while; asking again...", "房主一段时间没有更新，正在重新请求…"),
+        ("Waiting for the host's advice for this screen...", "等待房主同步此界面的建议…"),
+        ("This choice is only on your screen; the host cannot compute advice for it.", "此界面是你的私有选择，房主无法计算建议。"),
+        ("The host has not installed SpireCoop; to see advice, start the inference server on this computer.", "房主未安装 SpireCoop；如需查看建议，可在本机启动推理服务。"),
+        ("The host is not sharing advice; to see advice, start the inference server on this computer.", "房主未共享建议；如需查看建议，可在本机启动推理服务。"),
+        ("Host: share AI advice with friends (0 off · 1 their seat · 2 + team)", "房主：向好友共享 AI 建议（0 关 · 1 仅其座位 · 2 含团队）"),
+        ("Friend: show the host's AI advice (host needs SpireCoop)", "好友：显示房主的 AI 建议（房主需安装 SpireCoop）"),
+        ("{0}: friends only see the host's advice; the AI cannot play for you here.", "{0}：好友端仅显示建议，不支持代打。"),
 
         // Advice view setting
         ("AI only", "只看 AI"),

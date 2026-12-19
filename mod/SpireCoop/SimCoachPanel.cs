@@ -59,37 +59,16 @@ internal sealed class SimCoachPanel
     {
         Guard(() =>
         {
-            // Panels outside the game: the frame draws it; keep _shown so the
-            // screen / turn rules below still decide when it goes (Clear
-            // tells the frame).
-            if (FrameLink.UiOutside)
-            {
-                Clear();
-                _shown = text;
-                FrameLink.CoachPanel(text);
-                return;
-            }
             if (!EnsureLayer())
             {
                 return;
             }
             Clear();
             _shown = text;
-            FrameLink.CoachPanel(text); // framed, panels inside: keep the frame current
             _collapsed = false;
             Build(text);
             RefreshVisibility();
         });
-    }
-
-    /// <summary>The panels moved into or out of the game (FrameLink): show
-    /// the standing recap / autopsy where it now belongs. Main thread.</summary>
-    public void OnFrameUiModeChanged()
-    {
-        if (_shown is { } text)
-        {
-            Show(text);
-        }
     }
 
     /// <summary>Hide the panel if it shows one of <paramref name="ids"/>.</summary>
@@ -148,10 +127,6 @@ internal sealed class SimCoachPanel
 
     private void Clear()
     {
-        if (FrameLink.Framed && _shown != null)
-        {
-            FrameLink.CoachPanelHide(new[] { _shown.Id });
-        }
         _shown = null;
         if (_panel != null && GodotObject.IsInstanceValid(_panel))
         {
@@ -240,18 +215,6 @@ internal sealed class SimCoachPanel
         foreach (string line in section.Lines)
         {
             box.AddChild(Wrapped(line, new Color(0.88f, 0.9f, 0.95f), 13));
-        }
-        // Its own row under the section: next to a full-width heading it
-        // pushed the panel past PanelWidth and off the right screen edge.
-        if (section.LogIdx is int step)
-        {
-            var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-            Button open = SimUiKit.MakeButton(L10n.T("open in workbench"), "",
-                () => Guard(() => SimWorkbenchLink.Open(logName, step)));
-            open.AddThemeFontSizeOverride("font_size", 11);
-            open.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
-            row.AddChild(open);
-            box.AddChild(row);
         }
         return box;
     }

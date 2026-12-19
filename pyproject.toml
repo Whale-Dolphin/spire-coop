@@ -29,10 +29,12 @@ dev = [
 #   pip install -e /path/to/spirenet/py
 
 [project.scripts]
+spire-coop-export-global-weights = "spire_coop.models.export_global_weights:main"
+spire-coop-eval-global = "spire_coop.evaluation.global_eval:main"
+spire-coop-train-global-ppo = "spire_coop.multiplayer.global_ppo:main"
+spire-coop-train-global-sft = "spire_coop.multiplayer.global_sft:main"
 spire-coop-train-solo-distill = "spire_coop.solo.distill.trainer:main"
 spire-coop-train-solo-ppo = "spire_coop.solo.rl.trainer:main"
-spire-coop-train-mp-m1 = "spire_coop.multiplayer.distill.trainer:main"
-spire-coop-train-mp-m2 = "spire_coop.multiplayer.rl.trainer:main"
 spire-coop-eval-solo = "spire_coop.evaluation.solo_eval:main"
 spire-coop-eval-mp = "spire_coop.evaluation.mp_batched:main"
 spire-coop-eval-mp-gate = "spire_coop.evaluation.mp_gate:main"

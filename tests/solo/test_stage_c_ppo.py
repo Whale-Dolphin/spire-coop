@@ -348,18 +348,6 @@ class TestStageCPPO(unittest.TestCase):
         exp_r1 = 1.0 + 0.05 + 0.005 - 0.08
         self.assertAlmostEqual(fin[1].advantage, exp_r1 - 0.6, places=4)
 
-    # ---- 9. G4 Boot Script Hard Constraints ----
-    def test_g4_boot_script_constraints(self) -> None:
-        src = (repo_root() / "infra/g4/solo_ppo_boot.py").read_text(encoding="utf-8")
-        self.assertNotIn('"stop"', src, "g4_stage_c_boot.py must NEVER call colab stop!")
-        self.assertNotIn("'stop'", src, "g4_stage_c_boot.py must NEVER call colab stop!")
-        self.assertIn('"--cu-floor", "1050.0"', src)
-        self.assertIn("g4_phase1_guard.py", src)
-        self.assertIn('assert gpu_order == ("G4",)', src)
-        self.assertIn("--mcnemar-alpha 0.05", src)
-        self.assertIn("sps < 300.0", src)
-        self.assertIn("WARN_LT800", src)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

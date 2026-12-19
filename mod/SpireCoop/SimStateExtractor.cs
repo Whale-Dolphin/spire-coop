@@ -272,7 +272,7 @@ public static class SimStateExtractor
                 // `awaiting_second_boss`): the run's last boss values only
                 // winning. Null when there is no run to read.
                 ["is_last_act"] = runState == null ? null : (bool?)(runState.CurrentActIndex >= runState.Acts.Count - 1),
-                ["awaiting_second_boss"] = runState == null ? null : (bool?)SafeBool(() => SimAutoSlayer.IsFirstOfDoubleBoss(runState)),
+                ["awaiting_second_boss"] = runState == null ? null : (bool?)SafeBool(() => IsFirstOfDoubleBoss(runState)),
                 // The run's game mode, lower-cased (`standard`, `daily`,
                 // `dread`, `blitz`, ...), and a Dread run's act dominion
                 // (v0.113.0; null in a standard run and inside the act's boss
@@ -810,6 +810,16 @@ public static class SimStateExtractor
         if (runState == null || DominionProperty == null)
             return null;
         return SafeString(() => (DominionProperty.GetValue(runState) as AbstractModel)?.Id.Entry);
+    }
+
+    /// <summary>True on the first boss of an act that has two: the run is
+    /// still standing on BossMapPoint while a SecondBossMapPoint exists.</summary>
+    internal static bool IsFirstOfDoubleBoss(RunState? runState)
+    {
+        if (runState?.Map?.SecondBossMapPoint == null)
+            return false;
+        MapCoord? here = runState.CurrentMapCoord;
+        return here.HasValue && here.Value == runState.Map.BossMapPoint.coord;
     }
 
     private static bool SafeBool(Func<bool> f)

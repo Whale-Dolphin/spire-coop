@@ -75,20 +75,8 @@ public static class SimHotkeys
     private const string ActionSpeedUp = "spirementor_speed_up";
     private const string ActionUndoTurn = "spirementor_undo_turn";
     private const string ActionRestartRoom = "spirementor_restart_room";
-    private const string ActionCopyState = "spirementor_copy_state";
     private const string ActionReportBug = "spirementor_report_bug";
     private const string ActionPartnerGo = "spirementor_partner_go";
-
-    // The workbench's single-key play shortcuts (its ? help: g play the
-    // recommended move, p peek, h hint, f play on), only while the Spire Mentor
-    // frame is attached: there the workbench and the game sit side by side
-    // and one set of keys should drive both, whichever of them has focus. Free in the game's own key
-    // map (NInputManager: E S D X A M, digits, arrows, space) -- which is
-    // also why the workbench's "a" is not here.
-    private const string ActionWbGo = "spirementor_wb_go";
-    private const string ActionWbPeek = "spirementor_wb_peek";
-    private const string ActionWbHint = "spirementor_wb_hint";
-    private const string ActionWbPlayOn = "spirementor_wb_play_on";
 
     private static bool _installed;
 
@@ -135,19 +123,12 @@ public static class SimHotkeys
             // Also Ctrl-chorded, and SHIFTed: plain Ctrl+C is the OS copy every
             // text field expects, and stealing it from the settings panel's
             // fields would be a worse trade than a two-modifier chord.
-            RegisterAction(ActionCopyState, Key.C, ctrl: true, shift: true);
             RegisterAction(ActionReportBug, Key.B, ctrl: true, shift: true);
-            // Always registered, acted on only while a frame is attached
-            // (WithFrame): the mod opens the frame long after startup.
-            RegisterAction(ActionWbGo, Key.G);
-            RegisterAction(ActionWbPeek, Key.P);
-            RegisterAction(ActionWbHint, Key.H);
-            RegisterAction(ActionWbPlayOn, Key.F);
 
             BindActions(manager);
 
             _installed = true;
-            GD.Print("[SpireMentor] Hotkeys installed: F1=help, F4=HUD, Ctrl+L=log, Ctrl+H=hide all, F5=peek (Coach), F6=AI once, Shift+F6=AI partner go, F7=AI auto, Shift+F7=autobattle, F8=AI on/off, F9/F10=speed -/+, Ctrl+Z=undo turn, Ctrl+Shift+Z=restart room, Ctrl+Shift+C=copy state, Ctrl+Shift+B=report a bug");
+            GD.Print("[SpireMentor] Hotkeys installed: F1=help, F4=HUD, Ctrl+L=log, Ctrl+H=hide all, F5=peek (Coach), F6=AI once, Shift+F6=AI partner go, F7=AI auto, Shift+F7=autobattle, F8=AI on/off, F9/F10=speed -/+, Ctrl+Z=undo turn, Ctrl+Shift+Z=restart room, Ctrl+Shift+B=report a bug");
         }
         catch (Exception ex)
         {
@@ -214,33 +195,7 @@ public static class SimHotkeys
         SimGameApi.PushHotkeyPressedBinding(manager, ActionSpeedUp, () => SimActions.StepSpeed(1));
         SimGameApi.PushHotkeyPressedBinding(manager, ActionUndoTurn, SimActions.UndoTurn);
         SimGameApi.PushHotkeyPressedBinding(manager, ActionRestartRoom, SimActions.RestartRoom);
-        SimGameApi.PushHotkeyPressedBinding(manager, ActionCopyState, SimActions.CopyState);
         SimGameApi.PushHotkeyPressedBinding(manager, ActionReportBug, SimActions.ReportBug);
-        // Godot matches an action's modifiers non-exactly: Ctrl+F must stay
-        // the game's / the OS's, not "play on".
-        SimGameApi.PushHotkeyPressedBinding(manager, ActionWbGo, () => WithFrame(() => SimActions.AiOnce("G (play the recommended move)")));
-        SimGameApi.PushHotkeyPressedBinding(manager, ActionWbPeek, () => WithFrame(SimActions.Peek));
-        SimGameApi.PushHotkeyPressedBinding(manager, ActionWbHint, () => WithFrame(SimActions.Peek));
-        SimGameApi.PushHotkeyPressedBinding(manager, ActionWbPlayOn, () => WithFrame(() => SimActions.ToggleAutoplay("F (the AI plays on until you press F or F7 again)")));
-    }
-
-    /// <summary>A workbench key: only while a frame is attached (checked at
-    /// the press: the frame comes and goes), and only with no modifier held.</summary>
-    private static void WithFrame(Action action)
-    {
-        if (FrameLink.Framed)
-        {
-            Plain(action);
-        }
-    }
-
-    /// <summary>Run a single-key shortcut only when no modifier is held.</summary>
-    private static void Plain(Action action)
-    {
-        if (!Input.IsKeyPressed(Key.Ctrl) && !Input.IsKeyPressed(Key.Alt) && !Input.IsKeyPressed(Key.Shift) && !Input.IsKeyPressed(Key.Meta))
-        {
-            action();
-        }
     }
 
     private static void RegisterAction(string name, Key key, bool ctrl = false, bool shift = false)

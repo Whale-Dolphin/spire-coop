@@ -99,6 +99,7 @@ internal static class SimMpM1Runtime
         Logger.Log($"[MpM1] Installing unified multiplayer M1 runtime (port={_settings.ServerPort}, comm={_settings.CommMode}, wait={_settings.EnableWait}, reset_flags={_settings.ResetFlags}).");
 
         MpSyncObserverPatches.Install(harmony);
+        HostModPresence.Install(harmony);
 
         _client = new InferenceClient(_settings.ServerPort);
         _stateProvider = new ClientObsStateProvider(
@@ -121,9 +122,8 @@ internal static class SimMpM1Runtime
         TryLoadEncoder();
         if (_encoder != null)
         {
-            // Off the main thread; the reconnect below fails until the server
-            // has loaded its model, then the 2 s background retry connects.
-            MpM1ServerProcess.Start(SimConfig.Instance.MpM1Server, _settings.ServerPort);
+            // The player starts the M1 server (SpireCoop Launcher); the mod
+            // only connects, retrying every 2 s in the background.
             TriggerReconnectIfNeeded(force: true);
         }
     }
@@ -141,12 +141,23 @@ internal static class SimMpM1Runtime
             ConfigureControllerForRun(run);
         }
 
+        // Before the local-server check: a host must tell friends its server went
+        // offline, and a friend needs no local server at all.
+        MpAdviceSyncManager.Instance.TickMainThread();
+
         if (_encoder != null && _client != null && !_client.IsConnected)
         {
             TriggerReconnectIfNeeded(force: false);
             return;
         }
 
+        // P0-5: a friend showing the host's advice must not let its own controller
+        // re-stamp the shared board with a local epoch (the host's team moves would
+        // read as stale and flicker).
+        if (MpAdviceSyncManager.Instance.IsRemoteAuthoritative)
+        {
+            return;
+        }
         _controller.TickMainThread();
     }
 
@@ -172,10 +183,11 @@ internal static class SimMpM1Runtime
         }
         if (!IsConnected)
         {
+            // The mod never starts the server itself (Workshop rules): say who does.
             string port = $"127.0.0.1:{_settings.ServerPort}";
             return string.IsNullOrEmpty(LastConnectError)
-                ? $"M1 not connected ({port})"
-                : $"M1 not connected ({port}): {LastConnectError}";
+                ? $"M1 not connected ({port}) - start the SpireCoop Launcher"
+                : $"M1 not connected ({port}) - start the SpireCoop Launcher: {LastConnectError}";
         }
         return "";
     }
@@ -218,7 +230,7 @@ internal static class SimMpM1Runtime
         string[] candidates =
         {
             Path.Combine(_modDir, "vocab"),
-            Path.Combine(SimAdvisorProcess.AppDataDir(), "vocab"),
+            Path.Combine(SimAdvisorPaths.AppDataDir(), "vocab"),
         };
         foreach (string dir in candidates)
         {
@@ -299,8 +311,8 @@ internal static class SimMpM1Runtime
                 .ConfigureAwait(false);
             LastConnectError = null;
             _lastLoggedConnectError = null;
+            // Subscribed friends hear about it from MpAdviceSyncManager's next main-thread tick.
             ModLog.Info($"Connected to M1 server 127.0.0.1:{_client.Port} (format={ack.ModelFormat}, device={ack.Device}, wait={ack.SupportsWait}, comm={ack.SupportsComm})");
-            MpAdviceSyncManager.Instance.NotifyHostServerState(connected: true, globalSupported: ack.GlobalActions);
         }
         catch (Exception ex)
         {

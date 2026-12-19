@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Paired M2 Multiplayer Gate Evaluator & McNemar Report Generator.
 
-Reuses `compare_mp_mcnemar.py` (`exact_mcnemar`, `wilson_ci`) and `eval_mp_zeroshot.py`
+Reuses `compare_mp_mcnemar.py` (`exact_mcnemar`, `wilson_ci`) and `mp_batched.py`
 to evaluate and compare two multiplayer checkpoints on identical frozen `[2^60, 2^61)`
-panels (`mp_zeroshot_s{1,2,3,4}_n200.json`), broken down by:
+panels (`mp_eval_s{1,2,3,4}_n1000.json`), broken down by:
   - `(n_seats, comm_enabled)` cell (`s1_comm_off`, `s2_comm_on`, `s2_comm_off`, ...)
   - `n_seats` (`s1`, `s2`, `s3`, `s4`)
   - `comm_enabled` (`comm_on`, `comm_off`) + paired `comm_on` vs `comm_off` self-check
@@ -18,7 +18,7 @@ Enforces hard M2 acceptance / telemetry gates:
 
 Subcommands:
   - `compare`: Compare existing candidate & baseline JSONL files / directories (0 SpireHost calls).
-  - `run`    : Run `eval_mp_zeroshot.py` on candidate (and baseline if not already cached) across
+  - `run`    : Run `mp_batched.py` on candidate (and baseline if not already cached) across
                specified seats & comm modes, then run the paired McNemar gate and emit reports.
 """
 from __future__ import annotations
@@ -97,7 +97,7 @@ def collect_jsonl_paths(files: Sequence[Path] | None, directory: Path | None) ->
 def load_jsonl_by_seat_comm_seed(
     paths: Sequence[Path],
 ) -> dict[tuple[int, bool, str], dict[str, Any]]:
-    """Load `eval_mp_zeroshot.py` JSONL file(s) keyed by `(n_seats, comm_enabled, seed)`."""
+    """Load `mp_batched.py` JSONL file(s) keyed by `(n_seats, comm_enabled, seed)`."""
     out: dict[tuple[int, bool, str], dict[str, Any]] = {}
     for p in paths:
         if not p.is_file():
@@ -918,7 +918,7 @@ def _run_eval_grid(
         ns_int = int(ns)
         # 1-seat solo has no teammates, so only comm=off applies
         modes = ["off"] if ns_int == 1 else list(comm_modes)
-        panel_path = Path(panel_dir) / f"mp_zeroshot_s{ns_int}_n200.json"
+        panel_path = Path(panel_dir) / f"mp_eval_s{ns_int}_n1000.json"
         if not panel_path.is_file():
             raise FileNotFoundError(f"Frozen panel missing: {panel_path}")
         for cm in modes:
@@ -927,7 +927,7 @@ def _run_eval_grid(
             cmd = [
                 sys.executable,
                 "-u",
-                "-m", "spire_coop.evaluation.mp_zeroshot",
+                "-m", "spire_coop.evaluation.mp_batched",
                 "run",
                 "--seats", str(ns_int),
                 "--policy", "mp_student",
@@ -957,7 +957,7 @@ def _run_eval_grid(
             proc = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, check=False)
             if proc.returncode != 0:
                 raise RuntimeError(
-                    f"eval_mp_zeroshot.py failed (rc={proc.returncode}) for {tag_prefix} s{ns_int} comm={cm}"
+                    f"mp_batched.py failed (rc={proc.returncode}) for {tag_prefix} s{ns_int} comm={cm}"
                 )
             jsonl_paths.append(out_jsonl)
     return jsonl_paths

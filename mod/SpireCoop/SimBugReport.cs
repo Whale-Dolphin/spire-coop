@@ -7,8 +7,7 @@
 // was looking at when they saw the bug, not wherever the run went while they
 // typed:
 //
-//   * the Copy-state payload (SimStateCopy), which the workbench's Import
-//     state rebuilds;
+//   * this position as the advisor would be sent it (BuildStateDump);
 //   * the game's save at the start of this room (SimSnapshots);
 //   * the advisor's run log, through its control plane's GET /log, when the
 //     advisor is up;
@@ -42,6 +41,10 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace SpireMentor;
 
@@ -98,7 +101,7 @@ internal static class SimBugReport
 
     /// <summary>Folder every report is saved to before anything is sent.</summary>
     public static string ReportsDir =>
-        System.IO.Path.Combine(SimAdvisorProcess.AppDataDir(), "bugreports");
+        System.IO.Path.Combine(SimAdvisorPaths.AppDataDir(), "bugreports");
 
     /// <summary>Open the dialog (capturing this moment), or close it if it is
     /// open. Safe from any thread.</summary>
@@ -218,7 +221,7 @@ internal static class SimBugReport
         Dictionary<string, object>? state = null;
         try
         {
-            state = SimStateCopy.BuildState();
+            state = BuildStateDump();
         }
         catch (Exception ex)
         {
@@ -271,8 +274,8 @@ internal static class SimBugReport
             AdvisorConnected = BridgeServer.Instance.IsClientConnected,
             Settings = SettingsSnapshot(),
             GameLogPath = gameLog,
-            AdvisorLogPath = SimAdvisorProcess.StdoutLogPath(bridgePort),
-            ControlPort = SimAdvisorProcess.ControlPort(bridgePort),
+            AdvisorLogPath = SimAdvisorPaths.StdoutLogPath(bridgePort),
+            ControlPort = SimAdvisorPaths.ControlPort(bridgePort),
         };
     }
 
@@ -501,9 +504,6 @@ internal static class SimBugReport
             }
             SimConfig conf = SimConfig.Instance;
             result["conf.port"] = conf.Port;
-            result["conf.auto_start"] = conf.AutoStart;
-            result["conf.advisor_autoplay"] = conf.AdvisorAutoplay;
-            result["conf.fast_mode"] = conf.FastMode;
             result["bridge.port"] = BridgeServer.Instance.Port;
         }
         catch (Exception ex)
@@ -590,8 +590,8 @@ internal static class SimBugReport
             Button save = SimUiKit.MakeButton(L10n.T("Save to file only"), L10n.T("Write it to a file and send nothing"), () => OnSubmit(upload: false));
             buttons.AddChild(send);
             buttons.AddChild(save);
-            buttons.AddChild(SimUiKit.MakeButton(L10n.T("Open folder"), L10n.T("Show the saved reports"),
-                () => OpenFolder(ReportsDir)));
+            buttons.AddChild(SimUiKit.MakeButton(L10n.T("Copy folder path"), L10n.T("Copy where the saved reports are to the clipboard"),
+                () => CopyFolderPath(ReportsDir)));
             rows.AddChild(buttons);
 
             Label status = SimUiKit.SmallLabel("", Colors.White, 14);
@@ -647,25 +647,64 @@ internal static class SimBugReport
         if (_note != null && GodotObject.IsInstanceValid(_note)) _note.Editable = !busy;
     }
 
-    /// <summary>Explorer on the folder -- through the shell, not as a child
-    /// of the game (SimWorkbenchLink has why).</summary>
-    private static void OpenFolder(string dir)
+    /// <summary>The saved reports' folder on the clipboard (the mod opens no
+    /// other program, not even a file manager).</summary>
+    private static void CopyFolderPath(string dir)
     {
         try
         {
             Directory.CreateDirectory(dir);
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = "\"" + dir + "\"",
-                UseShellExecute = false,
-            });
+            DisplayServer.ClipboardSet(dir);
         }
         catch (Exception ex)
         {
-            SimActionLog.Note(L10n.F("Bug reports are in {0}", dir));
-            Logger.Log($"[SimBugReport] Open folder failed: {ex.Message}");
+            Logger.Log($"[SimBugReport] Copy folder path failed: {ex.Message}");
         }
+        SimActionLog.Note(L10n.F("Bug reports are in {0}", dir));
+    }
+
+    /// <summary>
+    /// The position to attach: exactly what the advisor would be sent (the
+    /// combat board in a fight, else the screen's advice request), else the
+    /// run envelope; with the map. Main thread; null outside a run.
+    /// </summary>
+    private static Dictionary<string, object>? BuildStateDump()
+    {
+        RunState? runState = RunManager.Instance?.DebugOnlyGetState();
+        if (runState == null)
+        {
+            return null;
+        }
+        Player? player = LocalContext.GetMe(runState);
+        Dictionary<string, object> msg;
+        if (player != null && (CombatManager.Instance?.IsInProgress ?? false)
+            && SimCombatHandler.BuildCombatState(player) is { } combat)
+        {
+            combat["type"] = "advice_request";
+            combat["advice_for"] = "combat_action";
+            combat["brain"] = SimAdvisor.PlayerBrain;
+            msg = combat;
+        }
+        else if (SimScreenAdvice.Describe() is { } screen)
+        {
+            msg = new Dictionary<string, object>(screen.State)
+            {
+                ["type"] = "advice_request",
+                ["advice_for"] = screen.AdviceFor,
+                ["brain"] = SimAdvisor.PlayerBrain,
+            };
+        }
+        else
+        {
+            msg = new Dictionary<string, object> { ["type"] = "run_snapshot" };
+            SimStateExtractor.ApplyEnvelope(msg, runState, player);
+        }
+        if (!msg.ContainsKey("map"))
+        {
+            try { msg["map"] = SimStateExtractor.SerializeMapGraph(runState); }
+            catch (Exception ex) { Logger.Log($"[SimBugReport] Map not captured: {ex.Message}"); }
+        }
+        return msg;
     }
 
     private static void RunOnMainThread(Action action)

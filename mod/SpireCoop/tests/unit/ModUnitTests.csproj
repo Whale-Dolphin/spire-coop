@@ -25,7 +25,6 @@
     <Compile Include="../../MentorBadge.cs" Link="MentorBadge.cs" />
     <Compile Include="../../CoachChipText.cs" Link="CoachChipText.cs" />
     <Compile Include="../../SimCoachReports.cs" Link="SimCoachReports.cs" />
-    <Compile Include="../../WorkbenchUrl.cs" Link="WorkbenchUrl.cs" />
     <Compile Include="../../CoachPanelText.cs" Link="CoachPanelText.cs" />
     <Compile Include="../../AutoplayPause.cs" Link="AutoplayPause.cs" />
     <Compile Include="../../Autobattle.cs" Link="Autobattle.cs" />
@@ -40,7 +39,6 @@
     <Compile Include="../../RefusalFallback.cs" Link="RefusalFallback.cs" />
     <Compile Include="../../TravelGuard.cs" Link="TravelGuard.cs" />
     <Compile Include="../../BugReportDump.cs" Link="BugReportDump.cs" />
-    <Compile Include="../../LinuxSignalRules.cs" Link="LinuxSignalRules.cs" />
     <Compile Include="../../CrystalSpherePick.cs" Link="CrystalSpherePick.cs" />
     <Compile Include="../../CrystalSphereWire.cs" Link="CrystalSphereWire.cs" />
     <Compile Include="../../AdviceColumn.cs" Link="AdviceColumn.cs" />
@@ -49,15 +47,9 @@
     <Compile Include="../../PartnerVotes.cs" Link="PartnerVotes.cs" />
     <Compile Include="../../CardGridRules.cs" Link="CardGridRules.cs" />
     <Compile Include="../../CardSelectRules.cs" Link="CardSelectRules.cs" />
-    <Compile Include="../../WindowsChildProcess.cs" Link="WindowsChildProcess.cs" />
-    <Compile Include="../../AdvisorChild.cs" Link="AdvisorChild.cs" />
     <Compile Include="../../AdvisorBrainRules.cs" Link="AdvisorBrainRules.cs" />
     <Compile Include="../../PotionSwapAdvice.cs" Link="PotionSwapAdvice.cs" />
     <Compile Include="../../AdviceMarks.cs" Link="AdviceMarks.cs" />
-    <Compile Include="../../FrameLaunchRules.cs" Link="FrameLaunchRules.cs" />
-    <Compile Include="../../AutopilotAttach.cs" Link="AutopilotAttach.cs" />
-    <Compile Include="../../AgentHeartbeat.cs" Link="AgentHeartbeat.cs" />
-    <Compile Include="../../MpM1ServerRules.cs" Link="MpM1ServerRules.cs" />
     <Compile Include="../../PartnerIntent.cs" Link="PartnerIntent.cs" />
   </ItemGroup>
 </Project>

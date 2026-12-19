@@ -80,26 +80,26 @@ internal sealed class SimMpM1Advisor
             MpAdviceSyncManager.Instance.OnRunStarted(run);
         }
 
+        // Co-op client: the host's session, when active, is the only source (P0-5: no
+        // local inference fighting it). A host without SpireCoop is never messaged; the
+        // client then uses its own 127.0.0.1:19042 (comm_off) when that is running.
+        MpClientRoute route = MpAdviceSyncManager.Instance.ClientRoute();
+        if (route == MpClientRoute.HostSync)
+        {
+            AdviceScreenKind kind = AdviceScreenKinds.FromAdviceFor(screen?.AdviceFor, CombatManager.Instance.IsInProgress);
+            SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Connected);
+            onReady(advisorGeneration, screen, MpAdviceSyncManager.Instance.RemoteAdviceFor(kind));
+            return;
+        }
+        if (MpAdviceSyncManager.Instance.ClientNoteFor(route, SimMpM1Runtime.IsReady) is { } clientNote)
+        {
+            SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.None);
+            onReady(advisorGeneration, screen, MpM1AdviceMapper.Unavailable(clientNote));
+            return;
+        }
+
         if (!SimMpM1Runtime.IsReady)
         {
-            // Zero-config co-op client: receive live P2P advice pushed by the Host over BaseLib.
-            if (RunManager.Instance?.NetService?.Type == NetGameType.Client && SimConfig.Instance.MpReceiveHostAdvice)
-            {
-                if (MpAdviceSyncManager.Instance.LastRemoteAdvice is { } remoteAdvice)
-                {
-                    SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Connected);
-                    onReady(advisorGeneration, screen, remoteAdvice);
-                    return;
-                }
-                if (MpAdviceSyncManager.Instance.HasActiveHostSession)
-                {
-                    SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Connected);
-                    return;
-                }
-                SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.None);
-                onReady(advisorGeneration, screen, MpM1AdviceMapper.Unavailable(L10n.T("Waiting for host advice sync...")));
-                return;
-            }
             SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.None);
             string reason = SimMpM1Runtime.DescribeUnavailableReason();
             onReady(advisorGeneration, screen, MpM1AdviceMapper.Unavailable(reason));
@@ -332,15 +332,13 @@ internal sealed class SimMpM1Advisor
                 if (team != null)
                 {
                     RecordTeam(team, reply);
-                    MpAdviceSyncManager.Instance.PublishFromHost(
-                        team.Run,
-                        team.Decision,
-                        team.KeptOrigIndices,
-                        team.RowSeats,
-                        reply,
-                        team.Epoch,
-                        CombatManager.Instance.IsInProgress,
-                        client.LastHandshake?.GlobalActions == true);
+                    if (RunManager.Instance?.NetService?.Type == NetGameType.Host)
+                    {
+                        // The host's own global frame already scores every friend's rows.
+                        MpAdviceSyncManager.Instance.PublishGlobalFrame(
+                            team.Run, team.Decision, team.KeptOrigIndices, team.RowSeats, reply, team.Epoch,
+                            CombatManager.Instance.IsInProgress);
+                    }
                 }
                 SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Connected);
                 onReady(advisorGeneration, screen, advice);

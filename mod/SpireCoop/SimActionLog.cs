@@ -137,7 +137,6 @@ internal static class SimActionLog
     /// <summary>Append an entry. Safe from any thread; never throws.</summary>
     public static void Record(SimActionLogEntry entry)
     {
-        FrameLink.Log(entry);
         try
         {
             string line = entry.Render();
@@ -196,27 +195,9 @@ internal static class SimActionLog
         }
     }
 
-    /// <summary>The panels moved out of the game (FrameLink): close the
-    /// in-game log (the frame has its own). Main thread.</summary>
-    public static void OnFrameUiModeChanged()
-    {
-        if (FrameLink.UiOutside && _panel != null && _panel.IsAlive)
-        {
-            _panel.Close();
-            _panel = null;
-        }
-    }
-
     /// <summary>Toggle the in-game log panel (Ctrl+L / console). Main thread.</summary>
     public static void TogglePanel()
     {
-        // Panels outside the game: the log is a frame panel; Ctrl+L shows /
-        // hides that one.
-        if (FrameLink.UiOutside)
-        {
-            FrameLink.TogglePanel("log");
-            return;
-        }
         try
         {
             if (_panel != null && _panel.IsAlive)

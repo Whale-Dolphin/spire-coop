@@ -55,7 +55,6 @@
          package.ps1 asks for this property too. -->
     <BaseLibDir Condition="'$(BaseLibDir)' == '' and Exists('$(ModsPath)BaseLib/BaseLib.dll')">$(ModsPath)BaseLib</BaseLibDir>
     <BaseLibDir Condition="'$(BaseLibDir)' == ''">$(SteamLibraryPath)/workshop/content/2868840/3737335127/BaseLib</BaseLibDir>
-    <SimPycliDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../sts2-pycli'))</SimPycliDir>
   </PropertyGroup>
 
   <!--
@@ -185,36 +184,4 @@
     <Message Text="SpireCoop deployed to $(ModsPath)SpireCoop/" Importance="high" />
   </Target>
 
-  <!--
-    The panels' own window (SimFrameLauncher): copies the Spire Mentor frame's
-    last Release build (../spire-mentor-frame, `dotnet build -c Release` there)
-    into mods/SpireMentor/SpireMentorFrame/. Skipped, with a note, when it has
-    not been built; package.ps1 always builds it.
-  -->
-  <PropertyGroup>
-    <SpireMentorFrameOut>$(MSBuildProjectDirectory)/../spire-mentor-frame/bin/Release/net48/</SpireMentorFrameOut>
-  </PropertyGroup>
-  <Target Name="DeploySpireMentorFrame" AfterTargets="DeploySpireMentor" Condition="Exists('$(STS2_GAME_DIR)') and '$(SpireMentorSkipDeploy)' != 'true'">
-    <ItemGroup>
-      <FrameFiles Include="$(SpireMentorFrameOut)**/*" Exclude="$(SpireMentorFrameOut)**/*.pdb;$(SpireMentorFrameOut)**/*.xml" />
-    </ItemGroup>
-    <Copy Condition="Exists('$(SpireMentorFrameOut)SpireMentorFrame.exe')" SourceFiles="@(FrameFiles)" DestinationFiles="@(FrameFiles->'$(ModsPath)SpireMentor/SpireMentorFrame/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" ContinueOnError="WarnAndContinue" />
-    <!-- The Linux host: one Python file, no build (spire-mentor-frame/linux/). -->
-    <Copy SourceFiles="$(MSBuildProjectDirectory)/../spire-mentor-frame/linux/spire_mentor_frame.py" DestinationFolder="$(ModsPath)SpireMentor/SpireMentorFrame/" SkipUnchangedFiles="true" ContinueOnError="true" />
-    <Message Condition="!Exists('$(SpireMentorFrameOut)SpireMentorFrame.exe')" Text="No Spire Mentor frame build at $(SpireMentorFrameOut) (dotnet build -c Release in spire-mentor-frame/): 'Panels in their own window' will say the frame is missing." Importance="high" />
-  </Target>
-
-  <!--
-    Prepares what SimAdvisor.cmd's `uv run` needs, so the game never waits on
-    it: the sts2-pycli venv and the sts2_rs extension (a release maturin build,
-    minutes the first time; see sts2-pycli/pyproject.toml). Same sync `uv run`
-    does, so the launcher's run is then a no-op; an instant cache hit when the
-    engine is unchanged. A failure only warns: the mod itself is deployed and
-    the advisor would retry the build at launch.
-    Pass -p:SpireMentorSkipAdvisorSync=true to skip it.
-  -->
-  <Target Name="SyncSpireMentorAdvisor" AfterTargets="DeploySpireMentor" Condition="Exists('$(STS2_GAME_DIR)') and '$(SpireMentorSkipDeploy)' != 'true' and '$(SpireMentorSkipAdvisorSync)' != 'true'">
-    <Message Text="Preparing the advisor: uv sync in $(SimPycliDir) (builds the Rust engine when it changed; minutes the first time) ..." Importance="high" />
-    <Exec Command="uv sync" WorkingDirectory="$(SimPycliDir)" ContinueOnError="WarnAndContinue" StandardOutputImportance="high" StandardErrorImportance="high" />
-  </Target>
 </Project>

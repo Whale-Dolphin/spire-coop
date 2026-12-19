@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit & Leak Tests for mp_env.py and eval_mp_zeroshot.py (pure CPU, fast, no SpireHost needed)."""
+"""Unit & Leak Tests for mp_env.py and mp_batched.py (pure CPU, fast, no SpireHost needed)."""
 from __future__ import annotations
 
 from spire_coop.config import default_coop_panels_dir, default_vocab_path
@@ -66,10 +66,8 @@ from spire.schema import (
 from spire.tokenize import Tokenizer, TokenizerConfig
 from spire.vocab import Vocab
 
-from spire_coop.evaluation.mp_zeroshot import (
-    MP_PANEL_INT_HI,
-    MP_PANEL_INT_LO,
-    lineup_from_seed,
+from spire_coop.evaluation.panels_n1000 import BAND_HI as MP_PANEL_INT_HI, BAND_LO as MP_PANEL_INT_LO, lineup_from_seed
+from spire_coop.evaluation.mp_batched import (
     load_completed_jsonl,
     summarize_records,
 )
@@ -1036,11 +1034,11 @@ def test_eval_panel_and_resume_logic() -> None:
     # Verify generated panels exist and satisfy [2^60, 2^61)
     pdir = default_coop_panels_dir()
     all_seeds: set[str] = set()
-    for s in (1, 2, 4):
-        p = pdir / f"mp_zeroshot_s{s}_n200.json"
+    for s in (1, 2, 3, 4):
+        p = pdir / f"mp_eval_s{s}_n1000.json"
         assert p.is_file(), f"Missing generated panel {p}"
         d = json.loads(p.read_text(encoding="utf-8"))
-        assert d["n_seats"] == s and len(d["episodes"]) == 200
+        assert d["n_seats"] == s and len(d["episodes"]) == 1000
         for ep in d["episodes"]:
             assert MP_PANEL_INT_LO <= ep["wire_int"] < MP_PANEL_INT_HI
             assert tuple(ep["lineup"]) == lineup_from_seed(ep["wire_int"], s)

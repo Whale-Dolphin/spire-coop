@@ -5,6 +5,7 @@
 // the Spire Mentor toolbar popover.
 
 using System;
+using System.Linq;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace SpireMentor;
@@ -18,8 +19,10 @@ internal static class MpTeamView
     public static bool IsMultiplayer =>
         RunManager.Instance?.DebugOnlyGetState()?.Players.Count > 1;
 
-    /// <summary>True when this game hosts at least one AI teammate.</summary>
-    public static bool HasAiPartners => SimAiPartner.All.Count > 0;
+    /// <summary>True when the run has an AI teammate: one this game hosts, or (a co-op
+    /// friend) one the host's snapshots describe.</summary>
+    public static bool HasAiPartners =>
+        SimAiPartner.All.Count > 0 || Board.Seats.Any() || Board.TeamMoves.Any(m => m.IsAi);
 
     /// <summary>The saved view for a run with (or without) AI teammates.</summary>
     public static MpAdviceView SavedView(bool hasAi) => MpAdviceViews.Effective(

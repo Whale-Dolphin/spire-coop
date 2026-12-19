@@ -17,6 +17,19 @@
 
 ---
 
+## Download & Installation Guide
+
+1. All players subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) and SpireCoop on Steam Workshop when available. Friends receiving advice need no Python or weights.
+2. Hosts and solo players get SpireCoop-Launcher.zip and SHA256SUMS from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases). Verify and extract the archive. Follow Setup below to install SpireNet and generate the vocabulary and catalog locally from your own game.
+3. Run these commands inside the launcher folder. The launcher downloads global-b2-bf16.pt and checks its manifest hash. For offline use, download and verify the weight file from the same release and append `--offline --checkpoint global-b2-bf16.pt` to the second command. The mod never starts external processes.
+
+```sh
+python -m pip install .
+python spirecoop_launcher.py --vocab-dir /path/to/spirenet/host/vocab
+```
+
+[Global B2](docs/MODEL_CARD.md)
+
 ## Latest Results (Ascension 10, Real C# SpireHost)
 
 ### Multiplayer Cooperative Win Rates (1–4 Seats, Random 6-Character Lineups, `n=200` Seeds / Seat Count)
@@ -36,18 +49,6 @@
 
 ---
 
-## Download & Installation Guide
-
-- **Option 1 — Steam Workshop (Recommended for Players & Co-op Friends)**
-  1. Subscribe to **[BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127)** (`>= 3.4.7`, required dependency).
-  2. Subscribe to **SpireCoop** on Steam Workshop *(Workshop link will be added once published)*.
-  3. **Co-op Friends**: Ready out of the box — join the host's lobby to view live team probabilities via Steam P2P with zero Python, zero GPU, and zero local weights.
-- **Option 2 — GitHub Releases (Manual Mod Install & Model Weights)**
-  1. Download the latest `SpireCoop` release archive from **[GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases)** and extract `SpireCoop/` into `<Slay the Spire 2>/mods/SpireCoop/` (alongside `BaseLib`).
-  2. **Hosts** running AI teammates or local inference also download the model weights from the Release page (with SHA-256 verification) and start `spire-coop-mod-server` locally.
-
----
-
 ## Repository Structure
 
 ```text
@@ -64,7 +65,6 @@ spire-coop/
 ├── configs/                     # Example env file, recipe JSONs, Workshop VDF template, and frozen seed-only eval panels
 ├── scripts/                     # CLI entrypoints, Workshop packaging & `check_repo_hygiene.py`
 ├── mod/SpireCoop/               # Unified Single+Multiplayer C# mod (`SpireCoop` 0.1.0, HUD + AI partners + BaseLib 4-player P2P sync)
-├── infra/g4/                    # Remote Linux GPU / Colab G4 orchestration (reference only)
 ├── docs/                        # Architecture, Workshop release guide, P2P advice sync design, recipes & exploration log
 └── tests/                       # Unit, readiness, policy API, hygiene & optional real-host E2E smoke tests
 ```
@@ -106,15 +106,11 @@ python scripts/train_solo_distill.py --help
 # 2. Solo PPO (SpireNet v2.0 recipe)
 python scripts/train_solo_ppo.py --help
 
-# 3. Multiplayer M1 multi-seat distillation (warm-start from solo student)
-python scripts/train_mp_m1.py --help
-
-# 4. Multiplayer M2 CTDE PPO (SpireNet v2.0 recipe)
-python scripts/train_mp_m2.py --help
-
-# 5. Batched 1–4 seat multiplayer evaluation & paired milestone gate
-python scripts/eval_mp.py --help
-python scripts/eval_mp_gate.py --help
+# Global B2 (SPIRE_SOLO_CKPT for Solo initialization)
+python scripts/train_global_sft.py --help
+python scripts/train_global_ppo.py --help
+python scripts/eval_global.py --help
+python scripts/export_global_weights.py --help
 ```
 
 ---
@@ -155,6 +151,10 @@ See [`docs/TESTING.md`](docs/TESTING.md) and [`docs/SECURITY_REVIEW.md`](docs/SE
 
 ---
 
+## License
+
+MIT License — Copyright (c) 2026 the spire-coop authors. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
 ## Open-Source Projects Used & Attribution
 
 `spire-coop` / `SpireCoop` stands on the shoulders of the *Slay the Spire 2* open-source ecosystem. Full license texts and file-level notices are in [`NOTICE`](NOTICE) and [`mod/SpireCoop/LICENSE.SpireMentor`](mod/SpireCoop/LICENSE.SpireMentor).
@@ -168,7 +168,3 @@ See [`docs/TESTING.md`](docs/TESTING.md) and [`docs/SECURITY_REVIEW.md`](docs/SE
 | **[PyTorch](https://pytorch.org/) & [NumPy](https://numpy.org/)** | PyTorch / NumPy Contributors (BSD-3) | Local host training, evaluation, and neural-network inference backend (`spire-coop-mod-server`). | External Python env |
 
 ---
-
-## License
-
-MIT License — Copyright (c) 2026 the spire-coop authors. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).

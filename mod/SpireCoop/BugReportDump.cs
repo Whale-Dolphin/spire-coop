@@ -10,8 +10,8 @@
 // `just bug-report <id>` pulls it down. What only a mod report carries:
 //
 //   meta.source = "mod"   tells every reader which kind this is
-//   state.game_state      the Copy-state payload (SimStateCopy): the
-//                         workbench's Import state rebuilds the position
+//   state.game_state      the advisor request for this position
+//                         (SimBugReport.BuildStateDump)
 //   repro.run_save        the game's own save at the start of this room
 //                         (SimSnapshots), which a rewind can restore
 //   repro.run_log         the advisor's run log, when the advisor is up and

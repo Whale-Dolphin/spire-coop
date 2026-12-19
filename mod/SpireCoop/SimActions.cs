@@ -29,10 +29,6 @@ internal static class SimActions
         SpireMentorModConfig.RememberSpeed();
     }
 
-    /// <summary>Copy this position to the clipboard for the workbench's
-    /// live-state import (SimStateCopy).</summary>
-    public static void CopyState() => SimStateCopy.Copy();
-
     /// <summary>Open (or close) the Report a bug dialog (SimBugReport).</summary>
     public static void ReportBug() => SimBugReport.Toggle();
 
@@ -76,16 +72,42 @@ internal static class SimActions
 
     /// <summary>AI takes this one decision (F6 / toolbar).</summary>
     public static void AiOnce(string surface) =>
-        RequireAdvisor(surface, () => SimAdvisor.Instance.ExecuteBestOnce());
+        RequireOwnAdvisor(surface, () => SimAdvisor.Instance.ExecuteBestOnce());
 
     /// <summary>AI plays until stopped (F7 / toolbar), toggled.</summary>
     public static void ToggleAutoplay(string surface) =>
-        RequireAdvisor(surface, () => SimAdvisor.Instance.ToggleAutoPlay());
+        RequireOwnAdvisor(surface, () => SimAdvisor.Instance.ToggleAutoPlay());
 
     /// <summary>Autobattle (Shift+F7 / toolbar), toggled: the AI plays the
     /// fights, you make every run-level decision (Autobattle.cs).</summary>
     public static void ToggleAutobattle(string surface) =>
-        RequireAdvisor(surface, () => SimAdvisor.Instance.ToggleAutobattle());
+        RequireOwnAdvisor(surface, () => SimAdvisor.Instance.ToggleAutobattle());
+
+    /// <summary>A co-op friend whose advice comes from the host (Host Sync): show
+    /// only. The host's card / target indices can trail this screen by a step, so
+    /// the AI never plays from them.</summary>
+    internal static bool HostSyncOnly =>
+#if SPIRE_MP_M1
+        MpAdviceSyncManager.Instance.IsShowingHostSync;
+#else
+        false;
+#endif
+
+    private static void RequireOwnAdvisor(string what, Action action)
+    {
+        if (HostSyncOnly)
+        {
+            NoteHostSyncOnly(what);
+            return;
+        }
+        RequireAdvisor(what, action);
+    }
+
+    private static void NoteHostSyncOnly(string what)
+    {
+        GD.Print($"[SpireMentor] {what}: refused, the advice is the host's (Host Sync).");
+        SimActionLog.Note(L10n.F("{0}: friends only see the host's advice; the AI cannot play for you here.", L10n.T(what)));
+    }
 
     /// <summary>"Partner: go" (Shift+F6 / toolbar), co-op with AI partners:
     /// every partner that is waiting for you this turn (your first play, your
@@ -115,26 +137,12 @@ internal static class SimActions
 
     /// <summary>
     /// F8 / the on-off button: AI off &lt;-&gt; on in the current style
-    /// (CoachStyle.ToggleOnOff). From Autopilot: stop the AI, hand the game
-    /// back, and land in the current style. (Autopilot can only be entered at
-    /// launch, from the config file.)
+    /// (CoachStyle.ToggleOnOff).
     /// </summary>
     public static void ToggleAdvisor()
     {
         (SimModeLite nextMode, AdviceStyle nextStyle) =
             CoachStyle.ToggleOnOff((SimModeLite)(int)SimRuntime.Mode, SimRuntime.Style);
-        if (SimRuntime.Mode == SimMode.Autopilot)
-        {
-            // Taking over from the AI: stop the slayer FIRST so its card
-            // selector and non-interactive mode are released before the mode
-            // flips (see MainFile.StopAutopilot).
-            MainFile.StopAutopilot();
-            SimRuntime.SetModeAndStyle((SimMode)(int)nextMode, nextStyle);
-            string style = CoachStyle.StyleLabel(nextStyle);
-            GD.Print($"[SpireMentor] Autopilot stopped -> {style} (you have the controls).");
-            SimActionLog.Note(L10n.F("Autopilot stopped; you have the controls ({0}).", style));
-            return;
-        }
         SimRuntime.SetModeAndStyle((SimMode)(int)nextMode, nextStyle);
         string name = CoachStyle.ModeName(nextMode, nextStyle);
         GD.Print($"[SpireMentor] Mode -> {name}");
@@ -164,18 +172,8 @@ internal static class SimActions
             return;
         }
         GD.Print($"[SpireMentor] {surface}: mode -> {target}.");
-        if (p.StopAutopilot)
-        {
-            // Stop the slayer FIRST, as F8 does, so its card selector and
-            // non-interactive mode are released before the mode flips.
-            MainFile.StopAutopilot();
-        }
         SimRuntime.SetModeAndStyle((SimMode)(int)p.Mode, p.Style);
-        if (p.StopAutopilot)
-        {
-            SimActionLog.Note(L10n.F("Autopilot stopped; you have the controls ({0}).", CoachStyle.ModeName(p.Mode, p.Style)));
-        }
-        else if (p.Mode == SimModeLite.Off)
+        if (p.Mode == SimModeLite.Off)
         {
             SimActionLog.Note(L10n.T("AI off."));
         }
@@ -187,11 +185,15 @@ internal static class SimActions
         {
             SimAdvisor.Instance.ToggleAutobattle();
         }
-        if (p.ArmAutoplay && !SimRuntime.AdvisorAutoplayArmed)
+        if (p.ArmAutoplay && HostSyncOnly)
+        {
+            NoteHostSyncOnly(surface);
+        }
+        else if (p.ArmAutoplay && !SimRuntime.AdvisorAutoplayArmed)
         {
             SimAdvisor.Instance.ToggleAutoPlay();
         }
-        else if (p.Mode == SimModeLite.Advisor && !p.StopAutopilot)
+        else if (p.Mode == SimModeLite.Advisor)
         {
             SimActionLog.Note(p.Style == AdviceStyle.Coach
                 ? L10n.T("Coach: nothing shows before you act -- F5 peeks at the AI's next pick.")
@@ -201,16 +203,11 @@ internal static class SimActions
 
     /// <summary>
     /// The "AI is playing — Stop" button: whatever has the AI playing, stop
-    /// it. F7 autoplay and autobattle stop (F7 / Shift+F7); a config-armed
-    /// Autopilot hands the controls back (F8).
+    /// it. F7 autoplay and autobattle stop (F7 / Shift+F7).
     /// </summary>
     public static void StopAi(string surface)
     {
-        if (SimRuntime.Mode == SimMode.Autopilot)
-        {
-            ToggleAdvisor();
-        }
-        else if (SimAdvisor.Instance.AutobattleOn)
+        if (SimAdvisor.Instance.AutobattleOn)
         {
             ToggleAutobattle(surface);
         }
@@ -272,13 +269,8 @@ internal static class SimActions
     {
         if (SimRuntime.Mode != SimMode.Advisor)
         {
-            string how = SimRuntime.Mode == SimMode.Autopilot
-                ? "the AI is already playing (Autopilot) -- press F8 to take over"
-                : "press F8 to turn Advisor mode on";
-            GD.Print($"[SpireMentor] {what} needs Advisor mode: {how}.");
-            SimActionLog.Note(L10n.F("{0} needs Advisor mode: {1}.", L10n.T(what), SimRuntime.Mode == SimMode.Autopilot
-                ? L10n.T("the AI is already playing (Autopilot) -- press F8 to take over")
-                : L10n.T("press F8 to turn Advisor mode on")));
+            GD.Print($"[SpireMentor] {what} needs Advisor mode: press F8 to turn Advisor mode on.");
+            SimActionLog.Note(L10n.F("{0} needs Advisor mode: {1}.", L10n.T(what), L10n.T("press F8 to turn Advisor mode on")));
             return;
         }
         action();

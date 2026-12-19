@@ -58,8 +58,7 @@ internal sealed class SimCoachChip
     private CanvasLayer? _layer;
     private VBoxContainer? _stack;
 
-    /// <summary>How long a chip of this kind stays up unpinned (FrameLink's
-    /// welcome replays only chips still inside it).</summary>
+    /// <summary>How long a chip of this kind stays up unpinned.</summary>
     internal static double ChipSeconds(string kind) => kind switch
     {
         "turn" => TurnChipSeconds,
@@ -80,13 +79,6 @@ internal sealed class SimCoachChip
     {
         Guard(() =>
         {
-            // Framed: the frame gets every chip (it runs its own timers and
-            // pins); panels outside the game: it is the only place they show.
-            FrameLink.Chip(text, inCombat);
-            if (FrameLink.UiOutside)
-            {
-                return;
-            }
             if (!EnsureLayer())
             {
                 return;
@@ -127,27 +119,12 @@ internal sealed class SimCoachChip
         });
     }
 
-    /// <summary>The panels moved out of the game (FrameLink): the in-game
-    /// chips go (the frame already has them). Main thread.</summary>
-    public void OnFrameUiModeChanged()
-    {
-        if (!FrameLink.UiOutside)
-        {
-            return;
-        }
-        foreach (Chip c in _chips.ToList())
-        {
-            Remove(c, fade: false);
-        }
-    }
-
     /// <summary>Hide every chip showing one of <paramref name="ids"/> --
     /// pinned too: a withdrawn grade is gone.</summary>
     public void Withdraw(IReadOnlyCollection<string> ids)
     {
         Guard(() =>
         {
-            FrameLink.ChipWithdraw(ids);
             foreach (Chip c in _chips.Where(c => ids.Contains(c.Id)).ToList())
             {
                 Remove(c, fade: true);
@@ -159,7 +136,6 @@ internal sealed class SimCoachChip
     public void ClearUnpinned() =>
         Guard(() =>
         {
-            FrameLink.ChipClearUnpinned();
             foreach (Chip c in _chips.Where(c => !c.Pinned).ToList())
             {
                 Remove(c, fade: false);
@@ -194,14 +170,6 @@ internal sealed class SimCoachChip
         title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         title.ClipText = true;
         header.AddChild(title);
-        if (text.LogIdx is int step)
-        {
-            // A button stops its own click, so it never toggles the pin.
-            string? run = text.LogName;
-            Button open = SimUiKit.MakeButton("↗", "", () => Guard(() => SimWorkbenchLink.Open(run, step)));
-            open.AddThemeFontSizeOverride("font_size", 12);
-            header.AddChild(open);
-        }
         Button close = SimUiKit.MakeButton("×", "", () => Guard(() => Remove(chip, fade: false)));
         close.AddThemeFontSizeOverride("font_size", 12);
         header.AddChild(close);

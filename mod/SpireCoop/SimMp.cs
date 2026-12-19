@@ -143,10 +143,6 @@ public static class SimMp
     /// <summary>The toast for a feature refused in co-op.</summary>
     public static string RefusedMessage(string feature) => $"{feature} is not available in co-op.";
 
-    /// <summary><c>--spire-mentor-frame-port N</c>: launched by the Spire
-    /// Mentor frame, which listens on N for the panel feed (FrameLink).</summary>
-    public static int? FramePort => int.TryParse(CmdlineValue("spire-mentor-frame-port"), out int p) ? p : null;
-
     /// <summary><c>--spire-mentor-port N</c>: this instance's bridge port.</summary>
     public static int? PortOverride => int.TryParse(CmdlineValue("spire-mentor-port"), out int p) ? p : null;
 
@@ -166,21 +162,6 @@ public static class SimMp
     /// SpireMentor.conf's <c>advisor_brain</c> (SimConfig.ApplyCommandLine).
     /// Raw; anything but the two names is no override.</summary>
     public static string? BrainOverride => CmdlineValue("spire-mentor-brain");
-
-    /// <summary><c>--spire-mentor-no-saves</c>: write no saves (SimNoSaves);
-    /// the dummy partner shares the user's Steam profile.</summary>
-    public static bool NoSavesOverride => HasCmdlineArg("spire-mentor-no-saves");
-
-    /// <summary><c>--spire-mentor-character NAME</c>: the dummy's character
-    /// in the co-op lobby (SimCoopDummy).</summary>
-    public static string? CharacterOverride => CmdlineValue("spire-mentor-character");
-
-    /// <summary><c>--spire-mentor-coop-players N</c>: how many players a
-    /// hands-free host waits for in the co-op lobby before it embarks
-    /// (SimCoopDummy, GH #1017). 2–4, the size of the game's ENet lobby
-    /// (NMultiplayerHostSubmenu.StartHost); default 2.</summary>
-    public static int CoopPlayers =>
-        int.TryParse(CmdlineValue("spire-mentor-coop-players"), out int n) ? Math.Clamp(n, 2, 4) : 2;
 
     /// <summary><c>--spire-mentor-ai-partners N</c>: host a co-op lobby with
     /// N AI partners (1-3) from the main menu, as the host menu's "With AI
@@ -209,12 +190,6 @@ public static class SimMp
     /// screenshot of the host menu (with the AI-partners entry) here.</summary>
     public static string? AiPartnerShotPath => CmdlineValue("spire-mentor-ai-partner-shot");
 
-    /// <summary><c>--spire-mentor-ai-partner-sims N</c>: each AI partner
-    /// advisor's MCTS budget (bosses 4x). Default 1000: up to three of them
-    /// share the machine with the human's own advisor.</summary>
-    public static int AiPartnerSims =>
-        int.TryParse(CmdlineValue("spire-mentor-ai-partner-sims"), out int n) ? Math.Clamp(n, 50, 20000) : 1000;
-
     /// <summary><c>--spire-mentor-ai-partner-pace first-play|end-turn|now</c>:
     /// the lane's override of the settings' "AI partner waits for ..." (never
     /// saved); null = the settings.</summary>
@@ -232,14 +207,6 @@ public static class SimMp
     /// once per turn when a partner has waited 1.5 s (the go lane check,
     /// with <c>-Pace end-turn</c> and a hands-free host).</summary>
     public static bool AiPartnerGoTest => HasCmdlineArg("spire-mentor-ai-partner-go-test");
-
-    /// <summary><c>--spire-mentor-ai-partner-no-advisor</c>: the partners play
-    /// the first-legal fallback (the phase-1 behaviour; a quick lane).</summary>
-    public static bool AiPartnerNoAdvisor => HasCmdlineArg("spire-mentor-ai-partner-no-advisor");
-
-    /// <summary>The game's own <c>--fastmp</c> dev launch (host / join a
-    /// local co-op lobby without Steam).</summary>
-    public static bool FastMpLaunch => HasCmdlineArg("fastmp");
 
     private static bool HasCmdlineArg(string key) => FindCmdlineArg(key, out _);
 

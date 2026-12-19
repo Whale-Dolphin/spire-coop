@@ -7,7 +7,7 @@
 // its own. Every peer simulates every player, so the host already holds the
 // partner's whole state; the partner reads its Player off the host's
 // RunManager and only SENDS the messages a remote client sends for its own
-// player (SimAiPartnerBrain). The host cannot tell it from a human on another
+// player (MpM1 PartnerBrainController). The host cannot tell it from a human on another
 // PC.
 //
 // A session (SimAiPartnerSession) is one hosted lobby + run with partners:
@@ -60,11 +60,17 @@ internal sealed class SimAiPartner
     // within ~0.05 s instead of up to 0.25 s; it only sends a request when a seat has a new decision
     // and is not already in flight, so idle ticks cost a few cheap state reads.
     private const double TickSeconds = 0.05;
-    // The legacy (non-MpM1) partner brain keeps its original 0.25 s cadence.
-    private const int LegacyTickEvery = 5;
-    private static int _legacyTickCounter;
 
     private static bool _loopsInstalled;
+
+    /// <summary>AI partners are played by the M1 server only; without the M1
+    /// runtime the lobby never offers them.</summary>
+    public static bool IsSupported =>
+#if SPIRE_MP_M1
+        SimMpM1Runtime.Enabled;
+#else
+        false;
+#endif
 
     /// <summary>The partners of the active session (none outside one).</summary>
     public static IReadOnlyList<SimAiPartner> All =>
@@ -129,29 +135,6 @@ internal sealed class SimAiPartner
 
     public SimAiPartnerBrain Brain { get; }
 
-    /// <summary>The partner's own advisor process (phase 2); null before the
-    /// session starts it or off Windows. Without one the brain plays its
-    /// first-legal fallback.</summary>
-    public SimAiPartnerAdvisor? Advisor { get; private set; }
-
-    public void StartAdvisor()
-    {
-#if SPIRE_MP_M1
-        if (SimMpM1Runtime.Enabled)
-        {
-            Logger.Log($"[SimAiPartner] {Label}: driven by M1 multiplayer runtime (port {SimConfig.Instance.MpM1Port}); skipping legacy advisor process.");
-            return;
-        }
-#endif
-        if (SimMp.AiPartnerNoAdvisor)
-        {
-            Logger.Log($"[SimAiPartner] {Label}: --spire-mentor-ai-partner-no-advisor; first-legal play.");
-            return;
-        }
-        Advisor = new SimAiPartnerAdvisor(this);
-        Advisor.Start();
-    }
-
     private readonly string? _characterName;
     private readonly CharacterModel? _saved;
     private object? _flow;
@@ -165,7 +148,7 @@ internal sealed class SimAiPartner
         _characterName = characterName;
         _saved = saved;
         Label = $"AI partner {seat + 1}";
-        Brain = new SimAiPartnerBrain(this);
+        Brain = new SimAiPartnerBrain();
     }
 
     /// <summary>Once at mod start: the Harmony observers, the menu button,
@@ -173,9 +156,13 @@ internal sealed class SimAiPartner
     /// session.</summary>
     public static void Install(Harmony patcher)
     {
+        if (!IsSupported)
+        {
+            Logger.Log("[SimAiPartner] AI partners need the multiplayer M1 runtime (mp_m1_enabled, M1 build); not offered.");
+            return;
+        }
         try
         {
-            SimAiPartnerPatches.Install(patcher);
             SimAiPartnerMenu.Install(patcher);
             SimAiPartnerNames.Install(patcher);
             SimAiPartnerLobby.Install(patcher);
@@ -245,30 +232,6 @@ internal sealed class SimAiPartner
             return;
         }
 #endif
-        if (++_legacyTickCounter < LegacyTickEvery)
-        {
-            return;
-        }
-        _legacyTickCounter = 0;
-        foreach (SimAiPartner p in All)
-        {
-            if (!p.Joined || p.Service == null || !p.Service.IsConnected)
-            {
-                continue;
-            }
-            try
-            {
-                p.Brain.Tick();
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[SimAiPartner] {p.Label} tick: {ex}");
-            }
-        }
-        if (SimMp.AiPartnerGoTest)
-        {
-            GoLaneCheck();
-        }
     }
 
     private static DateTime? _goLaneWaitSince;
@@ -368,8 +331,6 @@ internal sealed class SimAiPartner
             // Already gone with the host.
         }
         Service = null;
-        Advisor?.Stop();
-        Advisor = null;
     }
 
     /// <summary>v0.113.0: <c>new JoinFlow(service, initializer)</c>;
@@ -571,9 +532,8 @@ internal sealed class SimAiPartnerSession
     }
 
     /// <summary>
-    /// Adds one partner in the first free seat; it starts its advisor (early:
-    /// the nets take a while to load, and the first fight is only a Neow
-    /// away) and joins once the lobby is on screen. Joins run one at a time.
+    /// Adds one partner in the first free seat; it joins once the lobby is on
+    /// screen. Joins run one at a time.
     /// </summary>
     public SimAiPartner? Add(string? character, CanvasItem? lobbyScreen, int? savedSeat = null, CharacterModel? saved = null)
     {
@@ -584,7 +544,6 @@ internal sealed class SimAiPartnerSession
         }
         var partner = new SimAiPartner(seat, character, saved);
         Partners.Add(partner);
-        partner.StartAdvisor();
         if (Engine.GetMainLoop() is SceneTree tree)
         {
             _joins = JoinAfterAsync(_joins, partner, tree, lobbyScreen);

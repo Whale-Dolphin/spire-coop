@@ -3,11 +3,6 @@
 using System.Globalization;
 using SpireMentor;
 
-if (args.Length is 2 or 3 && args[0] == "--advisor-child")
-{
-    return WindowsChildProcessTests.RunChild(args[1], args.Length == 3 ? int.Parse(args[2]) : null);
-}
-
 int failures = 0;
 int checks = 0;
 
@@ -23,32 +18,6 @@ void Check(string name, string? actual, string? expected)
 }
 
 // GameVersionFormat.Normalize: release_info.json "version" -> wire game_version.
-// The advisor binary per platform: the names stage_advisor.py ships (GH #1424/#1425).
-Check("advisor: windows", SpireMentor.AdvisorChild.BinaryName(true, false, System.Runtime.InteropServices.Architecture.X64), "SimAdvisor.exe");
-Check("advisor: linux x64", SpireMentor.AdvisorChild.BinaryName(false, false, System.Runtime.InteropServices.Architecture.X64), "SimAdvisor-linux-x64");
-Check("advisor: linux arm64", SpireMentor.AdvisorChild.BinaryName(false, false, System.Runtime.InteropServices.Architecture.Arm64), "SimAdvisor-linux-arm64");
-Check("advisor: macos arm64", SpireMentor.AdvisorChild.BinaryName(false, true, System.Runtime.InteropServices.Architecture.Arm64), "SimAdvisor-macos-arm64");
-
-// The coach switches itself on at launch only where an advisor can start.
-Check("coach at launch: windows", SpireMentor.AdvisorChild.CanStartAtLaunch(true, false, false).ToString(), "True");
-Check("coach at launch: linux with the packaged binary", SpireMentor.AdvisorChild.CanStartAtLaunch(false, false, true).ToString(), "True");
-Check("coach at launch: a configured command", SpireMentor.AdvisorChild.CanStartAtLaunch(false, true, false).ToString(), "True");
-Check("coach at launch: no advisor for this platform", SpireMentor.AdvisorChild.CanStartAtLaunch(false, false, false).ToString(), "False");
-
-if (!OperatingSystem.IsWindows())
-{
-    // The Unix launch keeps psi.ArgumentList (the /bin/sh -c path) and reads UTF-8.
-    var psi = new System.Diagnostics.ProcessStartInfo { FileName = "/bin/sh" };
-    psi.ArgumentList.Add("-c");
-    psi.ArgumentList.Add("printf '%s\\n' \"a \u2192 b\"; echo err >&2");
-    using var child = SpireMentor.UnixChildProcess.Start(psi);
-    string outLine = child.StandardOutput.ReadToEnd().Trim();
-    string errLine = child.StandardError.ReadToEnd().Trim();
-    child.Process.WaitForExit();
-    Check("unix child: stdout", outLine, "a \u2192 b");
-    Check("unix child: stderr", errLine, "err");
-}
-
 Check("canonical 0.111", GameVersionFormat.Normalize("v0.111.0"), "v0.111.0");
 Check("canonical 0.107", GameVersionFormat.Normalize("v0.107.1"), "v0.107.1");
 Check("no v prefix", GameVersionFormat.Normalize("0.111.0"), "v0.111.0");
@@ -165,17 +134,14 @@ string W(SimModeLite m, AdviceStyle s) => CoachStyle.SwitchStyle(m, s).ToString(
 Check("toggle off -> on keeps coach", T(SimModeLite.Off, AdviceStyle.Coach), "(Advisor, Coach)");
 Check("toggle off -> on keeps hints", T(SimModeLite.Off, AdviceStyle.Hints), "(Advisor, Hints)");
 Check("toggle on -> off", T(SimModeLite.Advisor, AdviceStyle.Coach), "(Off, Coach)");
-Check("toggle autopilot -> advisor", T(SimModeLite.Autopilot, AdviceStyle.Coach), "(Advisor, Coach)");
 Check("style coach -> hints stays on", W(SimModeLite.Advisor, AdviceStyle.Coach), "(Advisor, Hints)");
 Check("style hints -> coach stays on", W(SimModeLite.Advisor, AdviceStyle.Hints), "(Advisor, Coach)");
 Check("style while off stays off", W(SimModeLite.Off, AdviceStyle.Hints), "(Off, Coach)");
 Check("power label on", CoachStyle.PowerLabel(SimModeLite.Advisor), "AI on");
 Check("power label off", CoachStyle.PowerLabel(SimModeLite.Off), "AI off");
-Check("power label autopilot", CoachStyle.PowerLabel(SimModeLite.Autopilot), "Take over");
 Check("style label hints", CoachStyle.StyleLabel(AdviceStyle.Hints), "Hints");
 Check("style label coach", CoachStyle.StyleLabel(AdviceStyle.Coach), "Coach");
 Check("mode name coach", CoachStyle.ModeName(SimModeLite.Advisor, AdviceStyle.Coach), "Coach");
-Check("mode name autopilot", CoachStyle.ModeName(SimModeLite.Autopilot, AdviceStyle.Coach), "Autopilot");
 Check("fresh config default is Hints",
     CoachStyle.FromDefaultFlag(CoachStyle.CoachByDefault).ToString(), "Hints");
 Check("default flag off -> Hints", CoachStyle.FromDefaultFlag(false).ToString(), "Hints");
@@ -192,54 +158,44 @@ Check("current coach", Cur(SimModeLite.Advisor, AdviceStyle.Coach), "Coach");
 Check("current hints", Cur(SimModeLite.Advisor, AdviceStyle.Hints), "Hints");
 Check("current F7 is AI plays", Cur(SimModeLite.Advisor, AdviceStyle.Coach, armed: true), "AiPlays");
 Check("current autobattle keeps its style lit", Cur(SimModeLite.Advisor, AdviceStyle.Hints, armed: true, battle: true), "Hints");
-Check("current autopilot is AI plays", Cur(SimModeLite.Autopilot, AdviceStyle.Coach), "AiPlays");
 string Pl(MentorMode t, SimModeLite m, AdviceStyle s, bool armed = false, bool battle = false) =>
     MentorModes.Plan(t, m, s, armed, battle)?.ToString() ?? "no-op";
 Check("plan: the lit segment does nothing", Pl(MentorMode.Coach, SimModeLite.Advisor, AdviceStyle.Coach), "no-op");
-Check("plan: AI plays under autopilot does nothing", Pl(MentorMode.AiPlays, SimModeLite.Autopilot, AdviceStyle.Coach), "no-op");
 Check("plan: coach under autobattle does nothing", Pl(MentorMode.Coach, SimModeLite.Advisor, AdviceStyle.Coach, armed: true, battle: true), "no-op");
 Check("plan: off -> coach turns the coach on",
     Pl(MentorMode.Coach, SimModeLite.Off, AdviceStyle.Hints),
-    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
+    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
 Check("plan: coach -> hints only switches style",
     Pl(MentorMode.Hints, SimModeLite.Advisor, AdviceStyle.Coach),
-    "MentorModePlan { Mode = Advisor, Style = Hints, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
+    "MentorModePlan { Mode = Advisor, Style = Hints, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
 Check("plan: hints -> off keeps the style for next time",
     Pl(MentorMode.Off, SimModeLite.Advisor, AdviceStyle.Hints),
-    "MentorModePlan { Mode = Off, Style = Hints, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
+    "MentorModePlan { Mode = Off, Style = Hints, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
 Check("plan: off -> AI plays turns on in the set style and arms F7",
     Pl(MentorMode.AiPlays, SimModeLite.Off, AdviceStyle.Coach),
-    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = True, DisarmAutoplay = False }");
+    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutobattle = False, ArmAutoplay = True, DisarmAutoplay = False }");
 Check("plan: coach -> AI plays arms F7",
     Pl(MentorMode.AiPlays, SimModeLite.Advisor, AdviceStyle.Coach),
-    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = True, DisarmAutoplay = False }");
+    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutobattle = False, ArmAutoplay = True, DisarmAutoplay = False }");
 Check("plan: AI plays -> hints disarms F7",
     Pl(MentorMode.Hints, SimModeLite.Advisor, AdviceStyle.Coach, armed: true),
-    "MentorModePlan { Mode = Advisor, Style = Hints, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = True }");
+    "MentorModePlan { Mode = Advisor, Style = Hints, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = True }");
 Check("plan: AI plays -> coach (same style) disarms F7",
     Pl(MentorMode.Coach, SimModeLite.Advisor, AdviceStyle.Coach, armed: true),
-    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = True }");
+    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = True }");
 Check("plan: autobattle -> hints keeps the autobattle",
     Pl(MentorMode.Hints, SimModeLite.Advisor, AdviceStyle.Coach, armed: true, battle: true),
-    "MentorModePlan { Mode = Advisor, Style = Hints, StopAutopilot = False, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
+    "MentorModePlan { Mode = Advisor, Style = Hints, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
 Check("plan: autobattle -> AI plays trades it for F7",
     Pl(MentorMode.AiPlays, SimModeLite.Advisor, AdviceStyle.Coach, armed: true, battle: true),
-    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutopilot = False, StopAutobattle = True, ArmAutoplay = True, DisarmAutoplay = False }");
-Check("plan: autopilot -> coach takes over, like F8",
-    Pl(MentorMode.Coach, SimModeLite.Autopilot, AdviceStyle.Hints),
-    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutopilot = True, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
-Check("plan: autopilot -> off stops it",
-    Pl(MentorMode.Off, SimModeLite.Autopilot, AdviceStyle.Coach),
-    "MentorModePlan { Mode = Off, Style = Coach, StopAutopilot = True, StopAutobattle = False, ArmAutoplay = False, DisarmAutoplay = False }");
-Check("segment label AI plays", MentorModes.Label(MentorMode.AiPlays, autopilot: false), "AI plays");
-Check("segment label under autopilot", MentorModes.Label(MentorMode.AiPlays, autopilot: true), "Autopilot");
-Check("segment label coach under autopilot", MentorModes.Label(MentorMode.Coach, autopilot: true), "Coach");
+    "MentorModePlan { Mode = Advisor, Style = Coach, StopAutobattle = True, ArmAutoplay = True, DisarmAutoplay = False }");
+Check("segment label AI plays", MentorModes.Label(MentorMode.AiPlays), "AI plays");
 Check("segments left to right", string.Join(",", MentorModes.All), "Off,Coach,Hints,AiPlays");
 
 // MentorBadge: the badge's words and the popover header, in player language.
 BadgeState Badge(MentorMode mode, AdvisorStatusLite advisor = AdvisorStatusLite.Connected,
-    bool autopilot = false, bool engaged = false, bool battle = false, bool hidden = false, string build = "0:00") =>
-    new(mode, autopilot, engaged, battle, advisor, build, hidden);
+    bool battle = false, bool hidden = false, string build = "0:00") =>
+    new(mode, battle, advisor, build, hidden);
 Check("badge off", MentorBadge.Text(Badge(MentorMode.Off, AdvisorStatusLite.None), 0, false), "SpireCoop · Off");
 Check("badge coach ready", MentorBadge.Text(Badge(MentorMode.Coach), 0, false), "SpireCoop · Coach");
 Check("badge hints thinking", MentorBadge.Text(Badge(MentorMode.Hints, AdvisorStatusLite.Thinking), 0, false), "SpireCoop · Hints · thinking ●○○");
@@ -270,8 +226,6 @@ Check("badge AI playing", MentorBadge.Text(Badge(MentorMode.AiPlays), 0, false),
     Check("thinking: other states pass through", slow.Shown(AdvisorStatusLite.Crashed, At(1500)).ToString(), "Crashed");
 }
 Check("badge autobattle", MentorBadge.Text(Badge(MentorMode.Hints, battle: true), 0, false), "SpireCoop · Autobattle");
-Check("badge autopilot", MentorBadge.Text(Badge(MentorMode.AiPlays, autopilot: true, engaged: true), 0, false), "SpireCoop · Autopilot");
-Check("badge autopilot idle", MentorBadge.Text(Badge(MentorMode.AiPlays, autopilot: true), 0, false), "SpireCoop · Autopilot (waiting)");
 // The sentence stays put while the advisor thinks (the popover must not jump
 // under the mouse); the activity word carries the thinking.
 Check("status steady while thinking", MentorBadge.Status(Badge(MentorMode.Coach, AdvisorStatusLite.Thinking)),
@@ -290,14 +244,10 @@ Check("status crashed says how to restart", MentorBadge.Status(Badge(MentorMode.
 Check("status off", MentorBadge.Status(Badge(MentorMode.Off, AdvisorStatusLite.None)), "The AI is off. Pick Coach or Hints for advice while you play.");
 Check("status building", MentorBadge.Status(Badge(MentorMode.Hints, AdvisorStatusLite.Building, build: "3:05")),
     "The first start after an update builds the engine, which takes minutes. Leave the game running: quitting starts it over.");
-Check("status autopilot idle", MentorBadge.Status(Badge(MentorMode.AiPlays, AdvisorStatusLite.None, autopilot: true)),
-    "Autopilot is waiting for its AI client. Pick Coach or Hints to play yourself (F8).");
 Check("status F7", MentorBadge.Status(Badge(MentorMode.AiPlays)), "The AI is playing until you stop it (F7).");
 Check("no stop button for the coach", MentorBadge.StopLabel(Badge(MentorMode.Coach)), null);
 Check("stop button for F7", MentorBadge.StopLabel(Badge(MentorMode.AiPlays)), "AI is playing — Stop (F7)");
 Check("stop button for autobattle", MentorBadge.StopLabel(Badge(MentorMode.Coach, battle: true)), "AI fights — Stop (F7)");
-Check("stop button for autopilot is a takeover", MentorBadge.StopLabel(Badge(MentorMode.AiPlays, autopilot: true, engaged: true)),
-    "Autopilot is playing — Take over (F8)");
 Check("elapsed m:ss", MentorBadge.Elapsed(TimeSpan.FromSeconds(42)), "0:42");
 Check("elapsed past an hour", MentorBadge.Elapsed(TimeSpan.FromSeconds(3725)), "62:05");
 Check("elapsed clock stepped back", MentorBadge.Elapsed(TimeSpan.FromSeconds(-5)), "0:00");
@@ -381,30 +331,6 @@ ChipText? located = Raw(ChoiceJson(3, ",\"log_name\":\"run_a.jsonl\",\"log_idx\"
 Check("chip carries log position", $"{located?.LogName}@{located?.LogIdx}", "run_a.jsonl@7");
 ChipText? unlocated = Raw(ChoiceJson(3, ",\"log_name\":null,\"log_idx\":null"));
 Check("chip without log position", $"{unlocated?.LogName ?? "-"}@{unlocated?.LogIdx?.ToString() ?? "-"}", "-@-");
-
-// WorkbenchUrl.WithFollowParams: the "open in workbench" link.
-Check("url: bundled with run+step",
-    WorkbenchUrl.WithFollowParams("http://127.0.0.1:8079/?follow=1", "x y.jsonl", 3),
-    "http://127.0.0.1:8079/?follow=1&run=x%20y.jsonl&step=3");
-Check("url: configured without a query",
-    WorkbenchUrl.WithFollowParams("http://localhost:5173/", "a.jsonl", 0),
-    "http://localhost:5173/?follow=1&run=a.jsonl&step=0");
-Check("url: step only", WorkbenchUrl.WithFollowParams("http://h/?follow=1", null, 12),
-    "http://h/?follow=1&step=12");
-Check("url: no params unchanged", WorkbenchUrl.WithFollowParams("http://h/?follow=1", null, null),
-    "http://h/?follow=1");
-Check("url: other query keeps it", WorkbenchUrl.WithFollowParams("http://h/?x=1#top", "r", 2),
-    "http://h/?x=1&follow=1&run=r&step=2#top");
-// WorkbenchUrl.WithLang: the workbench in the mod's language (?lang=zh).
-Check("url: english adds no lang", WorkbenchUrl.WithLang("http://127.0.0.1:8079/?follow=1", "en"),
-    "http://127.0.0.1:8079/?follow=1");
-Check("url: zh appends lang", WorkbenchUrl.WithLang(
-        WorkbenchUrl.WithFollowParams("http://127.0.0.1:8079/?follow=1", "a.jsonl", 3), "zh"),
-    "http://127.0.0.1:8079/?follow=1&run=a.jsonl&step=3&lang=zh");
-Check("url: zh frame page", WorkbenchUrl.WithLang("http://127.0.0.1:8079/frame.html", "zh"),
-    "http://127.0.0.1:8079/frame.html?lang=zh");
-Check("url: zh keeps a configured lang and fragment", WorkbenchUrl.WithLang("http://h/?lang=en#top", "zh") + " " +
-    WorkbenchUrl.WithLang("http://h/#top", "zh"), "http://h/?lang=en#top http://h/?lang=zh#top");
 
 // CoachPanelText.Format: recap / autopsy panels (plan 4 copy table).
 string Panel(string json)
@@ -1364,51 +1290,6 @@ Check("screen: run snapshot", BugReportDump.ScreenOf(new Dictionary<string, obje
     Check("humanize: lone caps untouched", AdviceMarks.Humanize("AI would: Bash"), "AI would: Bash");
 }
 
-// FrameLaunchRules: the panels' own window (SimFrameLauncher).
-{
-    Check("frame: opens at startup when wanted", FrameLaunchRules.OpenAtStartup(true, false, true, false).ToString(), "True");
-    Check("frame: not where it cannot open (no note every start)", FrameLaunchRules.OpenAtStartup(true, false, false, false).ToString(), "False");
-    Check("frame: supported on Windows", FrameLaunchRules.Supported(true, false, "Windows").ToString(), "True");
-    Check("frame: supported on Linux X11 / XWayland", FrameLaunchRules.Supported(false, true, "X11").ToString(), "True");
-    Check("frame: not on native Wayland", FrameLaunchRules.Supported(false, true, "Wayland").ToString(), "False");
-    Check("frame: not on macOS", FrameLaunchRules.Supported(false, false, "macOS").ToString(), "False");
-    Check("frame: the Linux host's script",
-        FrameLaunchRules.LinuxScriptPath(System.IO.Path.Combine("m", "SpireMentor")),
-        System.IO.Path.Combine("m", "SpireMentor", "SpireMentorFrame", "spire_mentor_frame.py"));
-    {
-        var (file, fargs) = FrameLaunchRules.LinuxCommand(true, "/m/f.py", new[] { "--attach", "7" });
-        Check("frame: under Steam's runtime, beside Steam on the host",
-            file + "|" + string.Join("|", fargs), "steam-runtime-launch-client|--alongside-steam|--|python3|/m/f.py|--attach|7");
-        (file, fargs) = FrameLaunchRules.LinuxCommand(false, "/m/f.py", new[] { "--attach", "7" });
-        Check("frame: outside the runtime, python3 directly", file + "|" + string.Join("|", fargs), "python3|/m/f.py|--attach|7");
-    }
-    Check("frame: in the Steam runtime", FrameLaunchRules.InSteamRuntime("pressure-vessel", "com.steampowered.X").ToString(), "True");
-    Check("frame: a container without the launcher service", FrameLaunchRules.InSteamRuntime("pressure-vessel", "").ToString(), "False");
-    Check("frame: no container", FrameLaunchRules.InSteamRuntime(null, null).ToString(), "False");
-    Check("frame: not in a test lane", FrameLaunchRules.OpenAtStartup(true, false, true, true).ToString(), "False");
-    Check("frame: not when the frame launched the game", FrameLaunchRules.OpenAtStartup(true, true, true, false).ToString(), "False");
-    Check("frame: not when unticked", FrameLaunchRules.OpenAtStartup(false, false, true, false).ToString(), "False");
-    Check("frame: bundled page on the control plane", FrameLaunchRules.PageUrl("", 8079), "http://127.0.0.1:8079/frame.html");
-    Check("frame: a second instance's control port", FrameLaunchRules.PageUrl(null, 8089), "http://127.0.0.1:8089/frame.html");
-    Check("frame: configured page wins (trimmed)", FrameLaunchRules.PageUrl(" http://127.0.0.1:5199/frame.html ", 8079), "http://127.0.0.1:5199/frame.html");
-    Check("frame: exe under the mod folder",
-        FrameLaunchRules.ExePath(System.IO.Path.Combine("m", "SpireMentor")),
-        System.IO.Path.Combine("m", "SpireMentor", "SpireMentorFrame", "SpireMentorFrame.exe"));
-    Check("frame: attach args",
-        string.Join("|", FrameLaunchRules.Args(4242, 131072, 50123, "http://127.0.0.1:8079/frame.html", @"C:\Games\Slay the Spire 2")),
-        @"--attach|4242|--port|50123|--url|http://127.0.0.1:8079/frame.html|--attach-hwnd|131072|--game-dir|C:\Games\Slay the Spire 2");
-    Check("frame: no handle, no game dir",
-        string.Join("|", FrameLaunchRules.Args(1, 0, 2, "u", null)), "--attach|1|--port|2|--url|u");
-    string Btn(bool framed, bool outside, bool windows = true, bool shipped = true, bool harness = false) =>
-        FrameLaunchRules.PanelsButtonLabel(framed, outside, windows, shipped, harness) ?? "none";
-    Check("frame button: panels around the game, none", Btn(true, true), "none");
-    Check("frame button: framed fullscreen exits it", Btn(true, false), FrameLaunchRules.ExitFullscreenLabel);
-    Check("frame button: frame closed, back beside the game", Btn(false, true), FrameLaunchRules.PanelsBesideLabel);
-    Check("frame button: frame closed, off Windows", Btn(false, true, windows: false), "none");
-    Check("frame button: frame closed, not shipped", Btn(false, true, shipped: false), "none");
-    Check("frame button: frame closed, test lane", Btn(false, true, harness: true), "none");
-}
-
 // AI partner votes to move on (#47): the last act has two rounds in the same
 // act (boss -> The Architect, The Architect -> win), told apart by ActFloor.
 {
@@ -1460,85 +1341,9 @@ Check("screen: run snapshot", BugReportDump.ScreenOf(new Dictionary<string, obje
     Check("hand: unreadable bounds confirm", CardSelectRules.HandOffersMorePicks(1, 0, 4).ToString(), "False");
 }
 
-// LinuxSignalRules: finding the runtime's saved signal actions (GH #1425).
-{
-    var maps = LinuxSignalRules.ParseMaps(new[]
-    {
-        "00400000-00500000 r-xp 00000000 00:1f 100 /games/Slay the Spire 2/SlayTheSpire2",
-        "10000000-10100000 rw-p 00000000 00:00 0                                  [heap]",
-        "20000000-20010000 rw-p 00000000 00:00 0 ",
-        "30000000-50000000 rw-p 00000000 00:00 0 ",
-        "7f0000000000-7f0000100000 r-xp 00001000 00:1f 200 /games/Slay the Spire 2/data_sts2_linuxbsd_x86_64/libcoreclr.so",
-        "7f0000100000-7f0000110000 rw-p 00101000 00:1f 200 /games/Slay the Spire 2/data_sts2_linuxbsd_x86_64/libcoreclr.so",
-        "7f1000000000-7f1000200000 r-xp 00028000 00:1f 300 /run/host/usr/lib/libc.so.6",
-        "7ffc00000000-7ffc00021000 rw-p 00000000 00:00 0                          [stack]",
-        "garbage",
-    });
-    Check("signals: runtime code found (path with spaces)", maps.Runtime.Count.ToString(), "1");
-    Check("signals: libc code found", maps.Libc.Count.ToString(), "1");
-    Check("signals: heap found", maps.Heap.Count == 1 ? maps.Heap[0].Lo.ToString("x") : "none", "10000000");
-    Check("signals: anonymous rw only, huge one left out, no stack", maps.Anonymous.Count == 1 ? maps.Anonymous[0].Lo.ToString("x") : maps.Anonymous.Count.ToString(), "20000000");
-
-    const ulong clr = 0x7f0000000000, libc = 0x7f1000000000;
-    void Put(byte[] block, int slot, ulong handler, uint flags, ulong restorer)
-    {
-        int o = 16 + slot * LinuxSignalRules.ActionSize;
-        BitConverter.GetBytes(handler).CopyTo(block, o);
-        BitConverter.GetBytes(flags).CopyTo(block, o + LinuxSignalRules.FlagsOffset);
-        BitConverter.GetBytes(restorer).CopyTo(block, o + LinuxSignalRules.RestorerOffset);
-    }
-    // The reporter's array, indexed by signal number: 3..8 and 11 are the runtime's.
-    byte[] Array(ulong segvHandler = clr + 0x700)
-    {
-        var block = new byte[16 + 12 * LinuxSignalRules.ActionSize + 64];
-        for (int sig = 3; sig <= 8; sig++) Put(block, sig, clr + 0x100 * (ulong)sig, 0x14000004, libc + 0x40);
-        Put(block, 11, segvHandler, 0x1c000004, libc + 0x40);
-        Put(block, 9, 0x400100, 0x14000004, libc + 0x40);          // handler outside the runtime
-        Put(block, 10, clr + 0x900, 0x14000004, 0x400200);          // restorer outside libc
-        return block;
-    }
-    var found = new List<LinuxSignalRules.Candidate>();
-    LinuxSignalRules.FindCandidates(Array(), 0x10000000, maps, found);
-    Check("signals: seven actions recognised, two impostors not", found.Count.ToString(), "7");
-    var picked = LinuxSignalRules.Pick(found);
-    Check("signals: SIGSEGV is the SA_ONSTACK one", picked == null ? "null" : BitConverter.ToUInt64(picked.Segv, 0).ToString("x"), (clr + 0x700).ToString("x"));
-    Check("signals: SIGFPE is three slots before it", picked?.Fpe == null ? "null" : BitConverter.ToUInt64(picked.Fpe, 0).ToString("x"), (clr + 0x800).ToString("x"));
-
-    var two = new List<LinuxSignalRules.Candidate>(found);
-    LinuxSignalRules.FindCandidates(Array(), 0x10100000, maps, two);
-    Check("signals: two agreeing copies still pick", LinuxSignalRules.Pick(two) != null ? "picked" : "null", "picked");
-    var clash = new List<LinuxSignalRules.Candidate>(found);
-    LinuxSignalRules.FindCandidates(Array(clr + 0x770), 0x10100000, maps, clash);
-    Check("signals: copies that disagree on SIGSEGV pick nothing", LinuxSignalRules.Pick(clash) == null ? "null" : "picked", "null");
-
-    var lone = new List<LinuxSignalRules.Candidate>();
-    var only = new byte[16 + 12 * LinuxSignalRules.ActionSize + 64];
-    Put(only, 11, clr + 0x700, 0x1c000004, libc + 0x40);
-    Put(only, 8, clr + 0x800, 0x14000004, libc + 0x40);            // right slot, but 3..7 missing
-    LinuxSignalRules.FindCandidates(only, 0x10000000, maps, lone);
-    var lonePick = LinuxSignalRules.Pick(lone);
-    Check("signals: unknown layout keeps SIGSEGV, drops SIGFPE", lonePick == null ? "null" : (lonePick.Fpe == null ? "segv only" : "both"), "segv only");
-    Check("signals: nothing found picks nothing", LinuxSignalRules.Pick(new List<LinuxSignalRules.Candidate>()) == null ? "null" : "picked", "null");
-    var none = new List<LinuxSignalRules.Candidate>();
-    LinuxSignalRules.FindCandidates(new byte[100], 0x10000000, maps, none);
-    Check("signals: a block shorter than one action is fine", none.Count.ToString(), "0");
-}
-
 L10nTests.Run(Check);
 CoachL10nTests.Run(Check);
-AutopilotAttachTests.Run(Check);
-AgentHeartbeatTests.Run(Check);
-MpM1ServerRulesTests.Run(Check);
 PartnerIntentTests.Run(Check);
-
-if (OperatingSystem.IsWindows())
-{
-    WindowsChildProcessTests.Run(Check);
-}
-else
-{
-    Console.WriteLine("SKIP Windows advisor handle-inheritance tests (requires Windows).");
-}
 
 Console.WriteLine(failures == 0
     ? $"ModUnitTests: OK ({checks} checks)"

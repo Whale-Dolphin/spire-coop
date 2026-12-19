@@ -52,20 +52,10 @@ public class BridgeServer
         new(@"^[A-Z]{3,10} \S+ HTTP/\d", RegexOptions.CultureInvariant);
     private Decoder _decoder = Encoding.UTF8.GetDecoder();
 
-    // Autopilot lane: exactly one pending request at a time. A reply is only
-    // delivered when its request_id matches _awaitedRequestId (or, for
-    // WaitForActionAsync, when no id is recorded at all).
-    private readonly object _awaitLock = new();
-    private TaskCompletionSource<string>? _awaitedReply;
-    private string? _awaitedRequestId;
-    private long _requestCounter;
-
     // Advice lane (phase 5, PROTOCOL.md v3): non-blocking overlapping
     // requests keyed by their own request_id namespace ("a<N>", disjoint
-    // from the autopilot counter's bare numbers). Deliberately a SEPARATE
-    // map so advisor traffic can never consume -- or be consumed by -- the
-    // autopilot's single _awaitedReply slot: an "advice" reply is routed
-    // here by its action field before the pending-action delivery runs.
+    // from any other request ids): an "advice" reply is routed here by its
+    // action field.
     private readonly Dictionary<string, Action<JsonElement>> _pendingAdvice = new();
     private readonly object _adviceLock = new();
     private long _adviceCounter;
@@ -236,60 +226,6 @@ public class BridgeServer
     }
 
     /// <summary>
-    /// Sends a decision message tagged with a fresh autopilot request_id and
-    /// waits for the reply carrying the same id. Returns the raw reply line,
-    /// or null if the send failed, the wait timed out, was cancelled, or the
-    /// client went away.
-    /// </summary>
-    public async Task<string?> SendStateAndWaitForActionAsync(string stateJson, TimeSpan timeout, CancellationToken ct)
-    {
-        string requestId = Interlocked.Increment(ref _requestCounter).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        TaskCompletionSource<string> tcs = InstallPending(requestId);
-        try
-        {
-            if (!TryWriteLine(WithRequestId(stateJson, requestId)))
-            {
-                return null;
-            }
-            return await WaitForPendingAsync(tcs, timeout, ct);
-        }
-        finally
-        {
-            ReleasePending(tcs);
-        }
-    }
-
-    /// <summary>
-    /// Replaces the pending slot with a new completion source (cancelling the
-    /// one it displaces) and records <paramref name="requestId"/> (null = accept
-    /// any reply).
-    /// </summary>
-    private TaskCompletionSource<string> InstallPending(string? requestId)
-    {
-        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_awaitLock)
-        {
-            _awaitedReply?.TrySetCanceled();
-            _awaitedReply = tcs;
-            _awaitedRequestId = requestId;
-        }
-        return tcs;
-    }
-
-    /// <summary>Clears the pending slot, but only if it still belongs to <paramref name="tcs"/>.</summary>
-    private void ReleasePending(TaskCompletionSource<string> tcs)
-    {
-        lock (_awaitLock)
-        {
-            if (ReferenceEquals(_awaitedReply, tcs))
-            {
-                _awaitedReply = null;
-                _awaitedRequestId = null;
-            }
-        }
-    }
-
-    /// <summary>
     /// Fire-and-forget advice request (phase 5): sends the payload with an
     /// "a<N>" request_id and registers a callback for the correlated
     /// {"action":"advice"} reply. NON-BLOCKING -- returns immediately; the
@@ -330,57 +266,6 @@ public class BridgeServer
         lock (_adviceLock)
         {
             _pendingAdvice.Remove(requestId);
-        }
-    }
-
-    /// <summary>
-    /// Waits for the next inbound line without sending anything and without
-    /// request_id correlation (any reply is accepted). Null on timeout,
-    /// cancellation or disconnect.
-    /// </summary>
-    public async Task<string?> WaitForActionAsync(TimeSpan timeout, CancellationToken ct)
-    {
-        TaskCompletionSource<string> tcs = InstallPending(null);
-        try
-        {
-            return await WaitForPendingAsync(tcs, timeout, ct);
-        }
-        finally
-        {
-            ReleasePending(tcs);
-        }
-    }
-
-    /// <summary>
-    /// Awaits <paramref name="tcs"/> until it completes, <paramref name="ct"/>
-    /// fires or <paramref name="timeout"/> elapses; the latter two cancel the
-    /// source. A timeout too long for a CancellationTokenSource (over
-    /// int.MaxValue ms) means "no timeout". Returns the reply, or null for any
-    /// cancellation/failure; never throws.
-    /// </summary>
-    private static async Task<string?> WaitForPendingAsync(
-        TaskCompletionSource<string> tcs, TimeSpan timeout, CancellationToken ct)
-    {
-        if (timeout.TotalMilliseconds > int.MaxValue)
-        {
-            timeout = Timeout.InfiniteTimeSpan;
-        }
-        try
-        {
-            using var timeoutCts = new CancellationTokenSource(timeout);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-            using CancellationTokenRegistration registration =
-                linked.Token.Register(() => tcs.TrySetCanceled());
-            return await tcs.Task;
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"[BridgeServer] Waiting for action failed: {ex.Message}");
-            return null;
         }
     }
 
@@ -549,7 +434,7 @@ public class BridgeServer
     /// <summary>
     /// Inbound routing (socket thread; must not touch the scene tree). Order:
     /// transport/side-lane verbs first (ping, advice, rewind), then delivery
-    /// to the pending autopilot request, else drop.
+    /// to a side lane (advice, coach), else drop.
     /// </summary>
     private void ProcessIncomingMessage(string line)
     {
@@ -560,7 +445,7 @@ public class BridgeServer
         }
         catch (JsonException)
         {
-            // Unparsable: may still satisfy an uncorrelated WaitForActionAsync.
+            // Unparsable: logged and dropped below.
         }
 
         using (doc)
@@ -574,7 +459,7 @@ public class BridgeServer
                 return;
             }
 
-            DeliverToPending(line, root);
+            DropUnrouted(line);
         }
     }
 
@@ -600,8 +485,7 @@ public class BridgeServer
             if (Is(action, "coach"))
             {
                 // PROTOCOL.md v5 "coach": after-the-fact feedback, answers no
-                // request. Routed here -- never to DeliverToPending, where an
-                // uncorrelated autopilot wait would swallow it as its reply.
+                // request. Routed here, never dropped as unrouted.
                 if (!DropOnSecondary(action))
                 {
                     DeliverCoach(root);
@@ -672,44 +556,10 @@ public class BridgeServer
         return false;
     }
 
-    /// <summary>
-    /// Completes the pending autopilot request with <paramref name="line"/> if
-    /// it is the awaited reply; otherwise logs and drops it.
-    /// </summary>
-    private void DeliverToPending(string line, JsonElement? root)
-    {
-        lock (_awaitLock)
-        {
-            if (_awaitedReply != null)
-            {
-                if (_awaitedRequestId != null)
-                {
-                    if (root is not JsonElement obj)
-                    {
-                        Logger.Log($"[BridgeServer] Dropping unparsable reply while awaiting request_id={_awaitedRequestId}: {line}");
-                        return;
-                    }
-
-                    // CLEANROOM2-Q3: request_id must be echoed as a JSON string.
-                    string? gotId = TryGetString(obj, "request_id", out string id) ? id : null;
-                    if (gotId != _awaitedRequestId)
-                    {
-                        Logger.Log($"[BridgeServer] Dropping reply with request_id={gotId ?? "null"}; " +
-                                   $"pending request_id={_awaitedRequestId}");
-                        return;
-                    }
-                }
-
-                TaskCompletionSource<string> tcs = _awaitedReply;
-                _awaitedReply = null;
-                _awaitedRequestId = null;
-                tcs.TrySetResult(line);
-                return;
-            }
-        }
-
+    /// <summary>A line no side lane claimed (the autopilot's blocking request
+    /// lane is gone): logged and dropped.</summary>
+    private static void DropUnrouted(string line) =>
         Logger.Log($"[BridgeServer] Message arrived with no pending request, dropping: {line}");
-    }
 
     private static bool Is(string value, string expected) =>
         string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
@@ -823,21 +673,10 @@ public class BridgeServer
     }
 
     /// <summary>
-    /// Cancels the pending autopilot request (its waiter sees null) and drops
-    /// every pending advice callback.
+    /// Drops every pending advice callback.
     /// </summary>
     private void AbandonAwaitedReply(string reason)
     {
-        lock (_awaitLock)
-        {
-            if (_awaitedReply != null)
-            {
-                Logger.Log($"[BridgeServer] Cancelling pending action ({reason})");
-                _awaitedReply.TrySetCanceled();
-            }
-            _awaitedReply = null;
-            _awaitedRequestId = null;
-        }
         lock (_adviceLock)
         {
             _pendingAdvice.Clear();

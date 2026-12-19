@@ -69,25 +69,11 @@ internal sealed class SimAdvisor
     public static readonly SimAdvisor Instance = new();
 
     /// <summary>
-    /// True when nobody is watching this advisor session: the unattended
-    /// harness flag (`advisor_autoplay` in SpireMentor.conf — default false,
-    /// never persisted by the settings page, only ever written by the climb /
-    /// F7 drivers). Human sessions keep the human pacing below; unattended
-    /// ones take the fast values. Config-keyed (not autoplay-armed-keyed) on
-    /// purpose: the pacing choice should be stable for a whole session, not
-    /// flip with F7.
-    /// </summary>
-    private static bool Unattended => SimConfig.Instance.AdvisorAutoplay;
-
-    /// <summary>
     /// Settle delay between a board/screen change and the advice request.
     /// 0.35 s is tuned for a human watching (batches the event bursts a
-    /// single play emits). Unattended runs pay it on every one of ~500-900
-    /// decisions, so they take a shorter one — the burst-batching still
-    /// works at 0.1 s (the events arrive within a frame or two), and a
-    /// mis-batched request only costs one extra request/cancel cycle.
+    /// single play emits).
     /// </summary>
-    private static double DebounceSeconds => Unattended ? 0.10 : 0.35;
+    private const double DebounceSeconds = 0.35;
 
     /// <summary>
     /// How long to give an enqueued combat action to show up in the combat
@@ -526,7 +512,6 @@ internal sealed class SimAdvisor
 #endif
                 SimHud.Instance.SetAdvisorStatus(
                     BridgeServer.Instance.IsClientConnected ? SimAdvisorStatus.Connected : SimAdvisorStatus.None);
-                SimAdvisorProcess.EnsureStarted();
                 ScheduleAdvice();
             }
             else
@@ -540,7 +525,6 @@ internal sealed class SimAdvisor
                 SimChoiceCapture.Reset();
                 ForgetShownAdvice();
                 HumanEndTurnPending = false;
-                SimAdvisorProcess.Stop();
                 SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.None);
                 SimHud.Instance.ClearAdvice();
             }
@@ -596,9 +580,8 @@ internal sealed class SimAdvisor
                 Name = "SpireMentorAdvisorPoll",
                 // The poll is the only wake-up for screens the event hooks
                 // never announce (map, shop, rewards) — on those its period is
-                // pure per-decision latency. Half it for unattended runs;
-                // Describe() is a scene-tree lookup, cheap at 4 Hz.
-                WaitTime = Unattended ? 0.25 : 0.5,
+                // pure per-decision latency.
+                WaitTime = 0.5,
                 Autostart = true,
                 OneShot = false,
             };
@@ -641,7 +624,7 @@ internal sealed class SimAdvisor
                 // request issued before the advisor process finished
                 // connecting is dropped on the floor, and this latch means
                 // nothing ever asks again: on 2026-08-06 the Neow screen came
-                // up in the ~1 s between `advisor_autoplay` arming autoplay and
+                // up in the ~1 s between autoplay arming and
                 // the Python advisor's socket arriving, and the run sat on the
                 // first decision of the game indefinitely. The same hole swallows
                 // any advisor restart mid-run.
@@ -867,7 +850,7 @@ internal sealed class SimAdvisor
             {
                 return;
             }
-            bool victory = SimGameOverScreenHandler.ReadVictory();
+            bool victory = runState?.CurrentRoom?.IsVictoryRoom ?? false;
             var msg = SimCoachReports.GameOver(victory);
             SimStateExtractor.ApplyEnvelope(msg, runState, LocalContext.GetMe(runState));
             BridgeServer.Instance.SendState(JsonSerializer.Serialize(msg));
@@ -1501,7 +1484,6 @@ internal sealed class SimAdvisor
                 _inflightSignature = "";
                 _inflightBrain = brain;
                 ClearActedFrom();
-                UpdateThinkFps();
                 SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Thinking);
             }
             finally
@@ -1631,7 +1613,6 @@ internal sealed class SimAdvisor
             _inflightSignature = screen.SignatureOrDefault;
             _inflightBrain = brain;
             ClearActedFrom();
-            UpdateThinkFps();
             SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Thinking);
         }
         finally
@@ -1706,7 +1687,6 @@ internal sealed class SimAdvisor
         _inflightScreen = null;
         _inflightEpoch = -1;
         _inflightSignature = "";
-        UpdateThinkFps();
         if (previous != null)
         {
             BridgeServer.Instance.CancelAdviceRequest(previous);
@@ -1734,40 +1714,26 @@ internal sealed class SimAdvisor
         SimHud.Instance.ShowAdvice(advice, LocalContext.GetMe(runState), shownOn);
         RenderLatchedPeek();
 
-        if (_autoPlay && !HoldForAutobattle(shownOn, isCombat) &&
+        if (_autoPlay && !SimActions.HostSyncOnly && !HoldForAutobattle(shownOn, isCombat) &&
             !PauseForPlayer(shownOn, advice.HandBack ?? shownOn?.HandBack) &&
             _lastBest != null)
         {
             ScheduleAutoPlay(0);
         }
     }
-#endif
 
-    /// <summary>
-    /// Keep the SimThinkFps cap aligned with "an unattended think is in
-    /// flight". Main thread only (all _inflightRequestId transitions are).
-    /// The attended advisor session never enters: a human is watching the
-    /// screen precisely while the advice computes.
-    /// </summary>
-    private bool _thinkFpsHeld;
-
-    private void UpdateThinkFps()
+    /// <summary>Co-op friend: the host's snapshot changed; render it through the
+    /// normal multiplayer path (mode, style, view and generation checks apply).
+    /// Main thread. Unlike <see cref="ScheduleAdvice"/> it does not mark the
+    /// position as changed.</summary>
+    internal void RefreshMpAdvice()
     {
-        bool want = Unattended && _inflightRequestId != null;
-        if (want == _thinkFpsHeld)
+        if (SimRuntime.Mode == SimMode.Advisor)
         {
-            return;
-        }
-        _thinkFpsHeld = want;
-        if (want)
-        {
-            SimThinkFps.Begin();
-        }
-        else
-        {
-            SimThinkFps.End();
+            RequestAdviceNow();
         }
     }
+#endif
 
     // ------------------------------------------------------------------
     // Advice reply (socket thread -> main thread)
@@ -1832,7 +1798,6 @@ internal sealed class SimAdvisor
                 _inflightScreen = null;
                 _inflightEpoch = -1;
                 _inflightSignature = "";
-                UpdateThinkFps();
 
                 // Only advice for the position still on screen may grade the
                 // next action; a reply that raced a board change renders as
@@ -2825,7 +2790,7 @@ internal sealed class SimAdvisor
         {
             return false;
         }
-        IReadOnlyList<string> pauseOn = SimConfig.Instance.EffectivePauseOn;
+        IReadOnlyList<string> pauseOn = SimConfig.Instance.PauseOn;
         if (pauseOn.Count == 0)
         {
             return false;
@@ -2929,10 +2894,7 @@ internal sealed class SimAdvisor
             }
             int gen = ++_autoPlayGen;
             // 0.6 s is the "human can read it and press F7 to veto" grace.
-            // Unattended, there is no reader; 0.15 s still decouples the
-            // press from the advice render (same-frame execution was never
-            // exercised) without paying half a second per decision.
-            SceneTreeTimer timer = tree.CreateTimer((Unattended ? 0.15 : 0.6) + extraMs / 1000.0);
+            SceneTreeTimer timer = tree.CreateTimer(0.6 + extraMs / 1000.0);
             timer.Connect(SceneTreeTimer.SignalName.Timeout, Callable.From(() =>
             {
                 if (gen == _autoPlayGen && _autoPlay && SimRuntime.Mode == SimMode.Advisor)

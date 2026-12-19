@@ -214,6 +214,13 @@ internal sealed class PartnerSeatIntent
     /// <summary>Top options of the latest reply (kept through the next Thinking).</summary>
     public List<IntentOption> Options = new();
     public string? WaitForName;
+    /// <summary>The seat a WAIT waits on and that seat's awaited move ("Bash → Nibbit").</summary>
+    public int? WaitForSeat;
+    public string? WaitForMove;
+    /// <summary>Co-op friend: the human players the AI waits on to vote (from the host).</summary>
+    public string? WaitingVoters;
+    /// <summary>Co-op friend: the host's "Recent: ..." line (this board has no history of its own).</summary>
+    public string? RemoteHistoryLine;
     public PartnerHold Hold;
     public PartnerHistoryEntry? Acted;
     /// <summary>Oldest first, capped at <see cref="PartnerIntentBoard.HistoryCap"/>.</summary>
@@ -315,13 +322,16 @@ internal sealed class PartnerIntentBoard
         s.Hold = hold;
     }
 
-    public void OnWait(int seat, IReadOnlyList<IntentOption> options, string? waitForName, double now)
+    public void OnWait(int seat, IReadOnlyList<IntentOption> options, string? waitForName, double now,
+        int? waitForSeat = null, string? waitForMove = null)
     {
         PartnerSeatIntent s = Get(seat, null);
         s.Status = PartnerIntentStatus.Waiting;
         int cap = options.Count > 0 && options[0].IsWait ? TopK + 1 : TopK;
         s.Options = options.Take(cap).ToList();
         s.WaitForName = waitForName;
+        s.WaitForSeat = waitForSeat;
+        s.WaitForMove = waitForMove;
         s.UpdatedAt = now;
     }
 
@@ -331,6 +341,8 @@ internal sealed class PartnerIntentBoard
         s.Status = PartnerIntentStatus.Acted;
         s.Options = options.Take(TopK).ToList();
         s.WaitForName = null;
+        s.WaitForSeat = null;
+        s.WaitForMove = null;
         s.Acted = chosen;
         s.UpdatedAt = now;
         s.History.Add(chosen);
@@ -342,19 +354,30 @@ internal sealed class PartnerIntentBoard
 
     public void OnTeamBest(TeamBestIntent teamBest) => TeamBest = teamBest;
 
+    /// <summary>Co-op friend: one AI teammate as the host's snapshot describes it.</summary>
     public void OnRemotePartnerSnapshot(
         int seat,
         string name,
         PartnerIntentStatus status,
+        PartnerHold hold,
         IReadOnlyList<IntentOption> options,
         string? waitForName,
+        int? waitForSeat,
+        string? waitForMove,
+        string? historyLine,
+        string? waitingVoters,
         double now)
     {
         PartnerSeatIntent s = Get(seat, name);
         s.Status = status;
+        s.Hold = hold;
         int cap = options.Count > 0 && options[0].IsWait ? TopK + 1 : TopK;
         s.Options = options.Take(cap).ToList();
         s.WaitForName = waitForName;
+        s.WaitForSeat = waitForSeat;
+        s.WaitForMove = waitForMove;
+        s.RemoteHistoryLine = historyLine;
+        s.WaitingVoters = status == PartnerIntentStatus.Held && hold == PartnerHold.HumanVotes ? waitingVoters : null;
         s.UpdatedAt = now;
     }
 
@@ -422,6 +445,9 @@ internal sealed class PartnerIntentBoard
         s.PrevStatus = PartnerIntentStatus.Idle;
         s.Options.Clear();
         s.WaitForName = null;
+        s.WaitForSeat = null;
+        s.WaitForMove = null;
+        s.WaitingVoters = null;
         s.Acted = null;
     }
 
@@ -598,13 +624,17 @@ internal static class PartnerIntentText
     {
         PartnerIntentStatus.Thinking => L10n.T("thinking…"),
         PartnerIntentStatus.Waiting => s.WaitForName is { Length: > 0 } who
-            ? L10n.F("waiting for {0} to act first", who)
+            ? s.WaitForMove is { Length: > 0 } move
+                ? L10n.F("waiting for {0} to play first: {1}", who, move)
+                : L10n.F("waiting for {0} to act first", who)
             : L10n.T("waiting for a teammate to act first"),
         PartnerIntentStatus.Held => s.Hold switch
         {
             PartnerHold.FirstPlay => L10n.T("waiting for your first play"),
             PartnerHold.EndTurn => L10n.T("waiting for you to end your turn"),
-            _ => L10n.T("waiting for the humans to vote"),
+            _ => s.WaitingVoters is { Length: > 0 } voters
+                ? L10n.F("waiting for {0} to vote", voters)
+                : L10n.T("waiting for the humans to vote"),
         },
         PartnerIntentStatus.Acted when s.Acted != null => L10n.F("just played: {0}", Entry(s.Acted)),
         _ => L10n.T("not deciding"),
@@ -639,7 +669,7 @@ internal static class PartnerIntentText
                     s.Name,
                     Status(s, shown),
                     hasOptions ? s.Options : Array.Empty<IntentOption>(),
-                    HistoryLine(s.History, historyN)));
+                    HistoryLine(s.History, historyN) ?? (historyN > 0 ? s.RemoteHistoryLine : null)));
             }
         }
 

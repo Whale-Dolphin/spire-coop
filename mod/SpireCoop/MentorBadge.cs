@@ -27,8 +27,6 @@ public enum AdvisorStatusLite
 /// <summary>Everything the badge's words depend on.</summary>
 public readonly record struct BadgeState(
     MentorMode Mode,
-    bool Autopilot,
-    bool AutopilotEngaged,
     bool Autobattle,
     AdvisorStatusLite Advisor,
     string BuildElapsed,
@@ -54,16 +52,14 @@ internal static class MentorBadge
 
     /// <summary>The mode in one or two words.</summary>
     public static string ModeWord(in BadgeState s) =>
-        s.Autopilot
-            ? s.AutopilotEngaged ? L10n.T("Autopilot") : L10n.T("Autopilot (waiting)")
-            : s.Mode switch
-            {
-                MentorMode.Off => L10n.T("Off"),
-                MentorMode.AiPlays => L10n.T("AI playing"),
-                _ when s.Autobattle => L10n.T("Autobattle"),
-                MentorMode.Coach => L10n.T("Coach"),
-                _ => L10n.T("Hints"),
-            };
+        s.Mode switch
+        {
+            MentorMode.Off => L10n.T("Off"),
+            MentorMode.AiPlays => L10n.T("AI playing"),
+            _ when s.Autobattle => L10n.T("Autobattle"),
+            MentorMode.Coach => L10n.T("Coach"),
+            _ => L10n.T("Hints"),
+        };
 
     /// <summary>
     /// What the advisor is doing, in a word or two, or null when there is
@@ -79,7 +75,7 @@ internal static class MentorBadge
         {
             return L10n.F("building the engine {0}", s.BuildElapsed);
         }
-        if (s.Mode == MentorMode.Off || s.Autopilot)
+        if (s.Mode == MentorMode.Off)
         {
             return null;
         }
@@ -124,12 +120,6 @@ internal static class MentorBadge
         {
             return L10n.T("The first start after an update builds the engine, which takes minutes. Leave the game running: quitting starts it over.");
         }
-        if (s.Autopilot)
-        {
-            return s.AutopilotEngaged
-                ? L10n.T("Autopilot is playing this run. Pick Coach or Hints to take the controls (F8).")
-                : L10n.T("Autopilot is waiting for its AI client. Pick Coach or Hints to play yourself (F8).");
-        }
         if (s.Mode == MentorMode.Off)
         {
             return L10n.T("The AI is off. Pick Coach or Hints for advice while you play.");
@@ -149,15 +139,13 @@ internal static class MentorBadge
     }
 
     /// <summary>The Stop button shown while the AI plays: its label, or null
-    /// when the AI is not playing. Autopilot's stop is a takeover (F8).</summary>
+    /// when the AI is not playing.</summary>
     public static string? StopLabel(in BadgeState s) =>
-        s.Autopilot
-            ? s.AutopilotEngaged ? L10n.T("Autopilot is playing — Take over (F8)") : L10n.T("Autopilot waiting — Take over (F8)")
-            : s.Mode == MentorMode.AiPlays
-                ? L10n.T("AI is playing — Stop (F7)")
-                : s.Autobattle
-                    ? L10n.T("AI fights — Stop (F7)")
-                    : null;
+        s.Mode == MentorMode.AiPlays
+            ? L10n.T("AI is playing — Stop (F7)")
+            : s.Autobattle
+                ? L10n.T("AI fights — Stop (F7)")
+                : null;
 }
 
 /// <summary>

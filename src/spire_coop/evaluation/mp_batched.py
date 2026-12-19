@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Batched Single-GPU Multiplayer Evaluator (`eval_mp_batched.py`) for M2 Milestone Gates.
 
-Replaces per-worker batch=1 CUDA evaluation (`eval_mp_zeroshot.py`) with a single-GPU-process
+Replaces per-worker batch=1 CUDA evaluation with a single-GPU-process
 batched inference architecture:
   - Main process owns the ONLY CUDA context, loading 1+ policies:
       * Solo `SpireToE2EStudent` (`spire_e2e_student/1`, e.g. B2 12.3M)
@@ -18,7 +18,6 @@ batched inference architecture:
     back so SpireHosts advance while GPU serves the next batch.
 
 Compatibility & parity guarantees:
-  - Does NOT modify `eval_mp_zeroshot.py`.
   - 100% schema-compatible JSONL & `.summary.json` output (including MultiplayerOnly,
     shared events, treasure collisions, MEND HP, potion ratios, and all 6 collaboration
     metrics) directly readable by `eval_mp_m2_gate.py`.
@@ -435,7 +434,7 @@ def load_completed_jsonl(path: Path) -> dict[tuple[int, str], dict[str, Any]]:
 
 
 def summarize_records(records: list[dict[str, Any]], seat_cond_mode: str) -> dict[str, Any]:
-    """Summary schema 100% compatible with `eval_mp_zeroshot.py` and `eval_mp_m2_gate.py`."""
+    """Summarize valid episodes and errors for the multiplayer gate."""
     n_total = len(records)
     wins = sum(1 for r in records if r.get("outcome") == "win")
     losses = sum(1 for r in records if r.get("outcome") == "loss")
@@ -642,7 +641,7 @@ class BatchedStudentPolicy:
         self._cycle_ban_slots = int(CYCLE_BAN_SLOTS)
 
         t0 = time.perf_counter()
-        ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        ck = torch.load(ckpt_path, map_location="cpu", weights_only=True)
         fmt = str(ck.get("format", STUDENT_FORMAT))
         self.ckpt_format = fmt
         meta = ck.get("meta") if isinstance(ck.get("meta"), dict) else {}
@@ -938,12 +937,12 @@ class BatchedStudentPolicy:
 
 
 # ============================================================================
-# Per-Episode Worker State & Telemetry Tracker (100% Parity with eval_mp_zeroshot)
+# Per-Episode Worker State & Telemetry Tracker
 # ============================================================================
 
 
 class _SlotEpisodeState:
-    """Tracks one active episode inside a worker slot with exact `eval_mp_zeroshot.py` telemetry."""
+    """Tracks one active episode inside a worker slot."""
 
     def __init__(
         self,
@@ -1285,7 +1284,7 @@ class _SlotEpisodeState:
         return dmg
 
     def record_pre_action_obs(self, obs: Any) -> tuple[int, int, int, int]:
-        """Update pre-action screen counters (mirrors `eval_mp_zeroshot.run_episode`)."""
+        """Update pre-action screen counters."""
         from spire.schema import CardCol, EventFlag, G, Kind, Table, Zone
 
         rf = obs.raw_frame
@@ -2744,7 +2743,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     eff_comm = _resolve_bool_switch(bool(args.comm_enabled), args.comm) if n_seats > 1 else False
     eff_wait_req = _resolve_bool_switch(bool(args.enable_wait), args.wait) if n_seats > 1 else False
 
-    panel_path = Path(args.panel) if args.panel else Path(DEFAULT_MP_PANEL_DIR) / f"mp_zeroshot_s{n_seats}_n200.json"
+    panel_path = Path(args.panel) if args.panel else Path(DEFAULT_MP_PANEL_DIR) / f"mp_eval_s{n_seats}_n1000.json"
     if not panel_path.is_file():
         raise FileNotFoundError(f"Panel not found: {panel_path}")
     panel = json.loads(panel_path.read_text(encoding="utf-8"))

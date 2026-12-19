@@ -40,11 +40,7 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Off &lt;-&gt; Advisor toggle. Turning it on while the mod booted in
-    /// Autopilot (auto_start=true) STOPS the autopilot session and hands the
-    /// game back -- see MainFile.StopAutopilot. Autopilot starts new runs
-    /// only from the config file at launch; `spirementor attach` hands it the
-    /// run in progress (MainFile.AttachAutopilot).
+    /// Off &lt;-&gt; Advisor toggle.
     /// </summary>
     [ConfigIgnore]
     public static bool AdvisorMode
@@ -52,10 +48,6 @@ public sealed class SpireMentorModConfig : SimpleModConfig
         get => SimRuntime.Mode == SimMode.Advisor;
         set
         {
-            if (SimRuntime.Mode == SimMode.Autopilot)
-            {
-                MainFile.StopAutopilot();
-            }
             if (value && SimRuntime.Mode != SimMode.Advisor)
             {
                 SimRuntime.SetModeAndStyle(SimMode.Advisor, DefaultAdviceStyle);
@@ -85,10 +77,7 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     /// <summary>The speed the player set last (F9 / F10, the toolbar, this
     /// page, the console), applied when the game starts
     /// (<see cref="ApplyLastGameSpeed"/>). Not the speeds the mod sets itself
-    /// (autobattle's 2x, the undo replay's fast-forward), and never applied in
-    /// Autopilot or the advisor_autoplay harness: SpireMentor.conf's
-    /// time_scale is theirs, so a human session's speed cannot leak into a
-    /// sweep.</summary>
+    /// (autobattle's 2x, the undo replay's fast-forward).</summary>
     public static double LastGameSpeed { get; set; } = 1.0;
 
     /// <summary>Keep the speed the player just set (any thread).</summary>
@@ -106,10 +95,6 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     /// value): the speed the player used last, in a human session only.</summary>
     public static void ApplyLastGameSpeed()
     {
-        if (SimRuntime.Mode == SimMode.Autopilot || SimConfig.Instance.AdvisorAutoplay)
-        {
-            return;
-        }
         double speed = Math.Clamp(LastGameSpeed, SimSpeed.Min, SimSpeed.Max);
         if (Math.Abs(speed - 1.0) > 1e-9)
         {
@@ -146,35 +131,10 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     /// the next effect spawned.</summary>
     public static bool ReduceEffects { get; set; } = false;
 
-    /// <summary>The panels sit in their own window, around the game (the
-    /// Spire Mentor frame; Windows): the mod starts it when the game starts
-    /// and whenever this is ticked (SimFrameLauncher). Closing that window
-    /// unticks it. Not on the settings pages directly: they show
-    /// <see cref="PanelsInOwnWindowLive"/>, which opens / closes it now.</summary>
-    public static bool PanelsInOwnWindow { get; set; } = true;
-
-    /// <summary>The settings pages' switch for <see cref="PanelsInOwnWindow"/>:
-    /// shows whether the panels are in their own window right now.</summary>
-    [ConfigIgnore]
-    public static bool PanelsInOwnWindowLive
-    {
-        get => FrameLink.UiOutside;
-        set => SimFrameLauncher.SetWanted(value, "Settings");
-    }
-
-    /// <summary>The page the panels' window shows. Blank = the bundled
-    /// workbench's frame page on the advisor's control plane (:8079); dev:
-    /// the Vite server, e.g. http://127.0.0.1:5199/frame.html.</summary>
-    public static string FrameUrl { get; set; } = "";
-
-    public static bool AdvisorAutoLaunch { get; set; } = true;
-
     /// <summary>Switch the coach on by itself at launch (see
     /// MainFile.CoachOnWhenReadyAsync), so enabling the mod in the game's mod
-    /// list is the only step. Only from Off and only on Windows: Autopilot
-    /// (auto_start, the sweep lane) and the advisor_autoplay harness keep
-    /// their own startup paths, and the bundled advisor cannot start
-    /// elsewhere.</summary>
+    /// list is the only step. Only from Off; the advisor itself is started by
+    /// the player (SpireCoop Launcher).</summary>
     public static bool CoachOnAtLaunch { get; set; } = true;
 
     /// <summary>
@@ -239,6 +199,26 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     [ConfigSlider(0.0, PartnerIntentBoard.HistoryCap, 1.0, Format = "{0:0}")]
     public static double MpPartnerHistoryN { get; set; } = 5.0;
 
+    // Co-op advice sync over Steam P2P (MpAdviceSyncManager). SpireCoop.conf's
+    // mp_share_advice_mode / mp_receive_host_advice override these at launch when set.
+
+    /// <summary>As host: what friends with SpireCoop get from your AI
+    /// (0 = nothing, 1 = their own seat's advice, 2 = also the team / AI teammates).</summary>
+    [ConfigSlider(0.0, 2.0, 1.0, Format = "{0:0}")]
+    public static double MpShareAdviceLevel { get; set; } = 2.0;
+
+    /// <summary>As a friend: show the host's AI advice (needs SpireCoop on the host).</summary>
+    public static bool MpReceiveHostAdvice { get; set; } = true;
+
+    /// <summary><see cref="MpShareAdviceLevel"/> as its conf word.</summary>
+    [ConfigIgnore]
+    public static string MpShareAdviceModeKey => Math.Round(MpShareAdviceLevel) switch
+    {
+        <= 0 => "off",
+        1 => "own_seat",
+        _ => "team_all",
+    };
+
     /// <summary>The Spire Mentor badge's popover open / closed (SimToolbar).</summary>
     public static bool ToolbarExpanded { get; set; } = true;
 
@@ -247,23 +227,6 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     /// (LogPanelPlacement). Not on the settings page: dragging sets it,
     /// right-clicking the log's header clears it.</summary>
     public static string LogPanelPosition { get; set; } = "";
-
-    /// <summary>Workbench page the toolbar's button opens. Blank = the
-    /// bundled workbench the advisor hosts, else the dev one on :8077 (see
-    /// SimWorkbenchLink).</summary>
-    public static string WorkbenchUrl { get; set; } = "";
-
-    /// <summary>Command line used to launch the Python advisor process.
-    /// Empty = the built-in default (see SimAdvisorProcess, phase 8).</summary>
-    public static string AdvisorCommand { get; set; } = "";
-
-    /// <summary>Web origin of a BROWSER workbench allowed to reach the
-    /// advisor's control plane (the live-game tree, live search and rewind
-    /// of the browser-only build, GH #709) -- e.g.
-    /// <c>https://your-workbench.example.com</c>. Blank = off: no web page can
-    /// read the control plane, only the same-machine workbench proxy. Passed
-    /// to the advisor as <c>--control-allow-origin</c>.</summary>
-    public static string BrowserWorkbenchOrigin { get; set; } = "";
 
     /// <summary>Where "Report a bug" sends (SimBugReport): a workbench site
     /// whose <c>/intake/bugreport</c> stores reports. Blank = the site this
@@ -322,6 +285,14 @@ public sealed class SpireMentorModConfig : SimpleModConfig
         {
             MpPartnerHistoryN = Math.Clamp(n, 0, PartnerIntentBoard.HistoryCap);
         }
+        if (c.MpShareAdviceMode is string share)
+        {
+            MpShareAdviceLevel = share switch { "off" => 0.0, "own_seat" => 1.0, _ => 2.0 };
+        }
+        if (c.MpReceiveHostAdvice is bool receive)
+        {
+            MpReceiveHostAdvice = receive;
+        }
     }
 
     /// <summary>The AI teammate history length slider (multiplayer view itself
@@ -330,6 +301,18 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     {
         addSlider(container, L10n.T("AI teammate actions listed"), nameof(MpPartnerHistoryN));
     }
+
+    /// <summary>The co-op sync switches: what a host shares, whether a friend receives.</summary>
+    private void AddAdviceSyncRows(Control container, Action<Control, string, string> addSlider, Action<Control, string, string> addTickbox)
+    {
+        addSlider(container, L10n.T("Host: share AI advice with friends (0 off · 1 their seat · 2 + team)"), nameof(MpShareAdviceLevel));
+        addTickbox(container, L10n.T("Friend: show the host's AI advice (host needs SpireCoop)"), nameof(MpReceiveHostAdvice));
+    }
+
+    /// <summary>The mod never starts a program itself (Workshop rules): the
+    /// player runs the launcher, which hosts both advisors on loopback.</summary>
+    internal const string LauncherNote =
+        "The mod does not start any program. Start the SpireCoop Launcher yourself: it runs the\nsolo advisor (127.0.0.1:9002) and the multiplayer AI server (127.0.0.1:19042);\nthe mod connects to them on this computer only.";
 
     public override void SetupConfigUI(Control optionContainer)
     {
@@ -352,7 +335,6 @@ public sealed class SpireMentorModConfig : SimpleModConfig
         AddRow(optionContainer, L10n.T("Show map markers + route"), nameof(ShowMapMarkers), CreateRawTickboxControl);
         AddRow(optionContainer, L10n.T("Show win chance bar"), nameof(ShowWinBar), CreateRawTickboxControl);
         AddRow(optionContainer, L10n.T("Reduce combat effects"), nameof(ReduceEffects), CreateRawTickboxControl);
-        AddRow(optionContainer, L10n.T("Panels in their own window, around the game"), nameof(PanelsInOwnWindowLive), CreateRawTickboxControl);
 
         if (AiPartnersShown)
         {
@@ -368,18 +350,20 @@ public sealed class SpireMentorModConfig : SimpleModConfig
         {
             optionContainer.AddChild(CreateSectionHeader(L10n.T("Multiplayer advice view")));
             AddAdviceViewRows(optionContainer, (c, text, prop) => AddRow(c, text, prop, CreateRawSliderControl));
+            AddAdviceSyncRows(optionContainer,
+                (c, text, prop) => AddRow(c, text, prop, CreateRawSliderControl),
+                (c, text, prop) => AddRow(c, text, prop, CreateRawTickboxControl));
         }
 
         optionContainer.AddChild(CreateSectionHeader(L10n.T("Advisor backend")));
-        AddRow(optionContainer, L10n.T("Auto-launch Python advisor"), nameof(AdvisorAutoLaunch), CreateRawTickboxControl);
-        AddRow(optionContainer, L10n.T("Advisor command (blank = default)"), nameof(AdvisorCommand), CreateRawLineEditControl);
+        AddNote(optionContainer, L10n.T(LauncherNote));
 
         // BaseLib disables this whole page during a run, so the keys are the
         // only mid-run control there is -- and they were documented nowhere a
         // player would look. F1 shows the same list in-game.
         optionContainer.AddChild(CreateSectionHeader(L10n.T("Keys (press F1 in game for this list)")));
         AddNote(optionContainer,
-            L10n.T("F8   AI on / off (from autopilot: take the controls back)\nF5   Coach style: peek at the AI's next pick\nF6   let the AI take just this one decision\nShift+F6   co-op: a waiting AI partner plays its turn now\nF7   let the AI keep playing until you stop it\nShift+F7   autobattle: the AI fights, you make the run's decisions\nF4   show / hide the HUD          Ctrl+L action log\nF9 / F10   game speed down / up (1x-8x)   F1   help\nCtrl+H   hide / show all the mod's panels\nCtrl+Shift+B   report a bug (asks for a note, sends only on Send)"));
+            L10n.T("F8   AI on / off\nF5   Coach style: peek at the AI's next pick\nF6   let the AI take just this one decision\nShift+F6   co-op: a waiting AI partner plays its turn now\nF7   let the AI keep playing until you stop it\nShift+F7   autobattle: the AI fights, you make the run's decisions\nF4   show / hide the HUD          Ctrl+L action log\nF9 / F10   game speed down / up (1x-8x)   F1   help\nCtrl+H   hide / show all the mod's panels\nCtrl+Shift+B   report a bug (asks for a note, sends only on Send)"));
 
         AddRestoreDefaultsButton(optionContainer);
         SetupFocusNeighbors(optionContainer);
@@ -419,7 +403,6 @@ public sealed class SpireMentorModConfig : SimpleModConfig
             cfg.AddLiveRow(container, L10n.T("Show map markers + route"), nameof(ShowMapMarkers), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Show win chance bar"), nameof(ShowWinBar), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Reduce combat effects"), nameof(ReduceEffects), cfg.CreateRawTickboxControl);
-            cfg.AddLiveRow(container, L10n.T("Panels in their own window, around the game"), nameof(PanelsInOwnWindowLive), cfg.CreateRawTickboxControl);
             if (AiPartnersShown)
             {
                 cfg.AddLiveRow(container, L10n.T("AI partner waits for your first play"), nameof(AiPartnerWaitForFirstPlay), cfg.CreateRawTickboxControl);
@@ -429,11 +412,10 @@ public sealed class SpireMentorModConfig : SimpleModConfig
             if (SimConfig.Instance.MpM1Enabled)
             {
                 cfg.AddAdviceViewRows(container, (c, text, prop) => cfg.AddLiveRow(c, text, prop, cfg.CreateRawSliderControl));
+                cfg.AddAdviceSyncRows(container,
+                    (c, text, prop) => cfg.AddLiveRow(c, text, prop, cfg.CreateRawSliderControl),
+                    (c, text, prop) => cfg.AddLiveRow(c, text, prop, cfg.CreateRawTickboxControl));
             }
-            cfg.AddLiveRow(advanced, L10n.T("Auto-launch Python advisor"), nameof(AdvisorAutoLaunch), cfg.CreateRawTickboxControl);
-            cfg.AddLiveRow(advanced, L10n.T("Advisor command (blank = default)"), nameof(AdvisorCommand), cfg.CreateRawLineEditControl);
-            cfg.AddLiveRow(advanced, L10n.T("Workbench URL (blank = default)"), nameof(WorkbenchUrl), cfg.CreateRawLineEditControl);
-            cfg.AddLiveRow(advanced, L10n.T("Browser workbench origin (blank = off)"), nameof(BrowserWorkbenchOrigin), cfg.CreateRawLineEditControl);
             cfg.AddLiveRow(advanced, L10n.T("Bug report site (blank = default)"), nameof(BugReportSite), cfg.CreateRawLineEditControl);
             return true;
         }

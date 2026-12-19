@@ -84,45 +84,13 @@ internal static class SimGameApi
     private static readonly FieldInfo? CounterField =
         CounterProperty == null ? typeof(Rng).GetField("_counter", Instance) : null;
 
-    private static readonly MethodInfo HashMethod =
-        typeof(StringHelper).GetMethod(nameof(StringHelper.GetDeterministicHashCode), Static, new[] { typeof(string) })
-        ?? throw Missing("StringHelper.GetDeterministicHashCode(string)");
-
     // The seed constructor: first parameter uint (v0.107.1) or ulong
     // (v0.111.0), every other parameter optional.
-    private static readonly ConstructorInfo SeedConstructor =
-        typeof(Rng).GetConstructors()
-            .FirstOrDefault(c =>
-            {
-                ParameterInfo[] p = c.GetParameters();
-                return p.Length >= 1
-                    && (p[0].ParameterType == typeof(uint) || p[0].ParameterType == typeof(ulong))
-                    && p.Skip(1).All(x => x.IsOptional);
-            })
-        ?? throw Missing("Rng(uint|ulong seed)");
 
     // Null on v0.113.0+, which has no static selector stack (see the
     // selector section below).
     private static readonly MethodInfo? UseSelectorMethod = SelectorMethod("UseSelector");
     private static readonly MethodInfo? PushSelectorMethod = SelectorMethod("PushSelector");
-
-    private static readonly MethodInfo? SignalBegunMethod =
-        typeof(PlayerChoiceContext).GetMethod("SignalPlayerChoiceBegun", Instance);
-
-    /// <summary>
-    /// <c>context.SignalPlayerChoiceBegun(...)</c> in the running build's
-    /// shape: <c>(options)</c> on v0.107.1, <c>(chooser, options)</c> since
-    /// v0.111.0. Virtual dispatch reaches the context's own override.
-    /// </summary>
-    public static Task SignalPlayerChoiceBegun(
-        PlayerChoiceContext context, Player chooser, PlayerChoiceOptions options)
-    {
-        MethodInfo method = SignalBegunMethod ?? throw Missing("PlayerChoiceContext.SignalPlayerChoiceBegun");
-        object[] args = method.GetParameters().Length == 2
-            ? new object[] { chooser, options }
-            : new object[] { options };
-        return (Task)method.Invoke(context, args)!;
-    }
 
     /// <summary>
     /// The run's once-hashed master seed, boxed as the running build declares
@@ -133,45 +101,6 @@ internal static class SimGameApi
     /// <summary>How many values the stream has produced.</summary>
     public static int Counter(Rng rng) =>
         (int)(CounterProperty != null ? CounterProperty.GetValue(rng)! : CounterField!.GetValue(rng)!);
-
-    /// <summary>
-    /// <c>new Rng(seed)</c>, the seed narrowed or widened to the build's type:
-    /// v0.107.1 takes the uint truncation of its int hash, v0.111.0 the whole
-    /// ulong.
-    /// </summary>
-    public static Rng NewRng(ulong seed)
-    {
-        ParameterInfo[] p = SeedConstructor.GetParameters();
-        var args = new object?[p.Length];
-        args[0] = p[0].ParameterType == typeof(uint) ? (object)unchecked((uint)seed) : seed;
-        for (int i = 1; i < p.Length; i++) args[i] = p[i].DefaultValue;
-        return (Rng)SeedConstructor.Invoke(args);
-    }
-
-    /// <summary>
-    /// An Rng seeded the way the game's own AutoSlayer seeds one from a seed
-    /// string: v0.107.1 truncates the int hash to uint (AutoSlayer.cs:167),
-    /// v0.111.0 passes its ulong hash whole (AutoSlayer.cs:184).
-    /// </summary>
-    public static Rng RngFromSeedString(string seed)
-    {
-        object hash = HashMethod.Invoke(null, new object[] { seed })!;
-        return NewRng(hash is int i ? unchecked((uint)i) : (ulong)hash);
-    }
-
-    /// <summary>
-    /// <c>CardSelectCmd.UseSelector(selector)</c> on the shared stack: throws
-    /// if a selector is active; disposing clears every selector.
-    /// </summary>
-    public static IDisposable UseSelector(ICardSelector selector)
-    {
-        if (UseSelectorMethod != null)
-            return InvokeSelector(UseSelectorMethod, selector);
-        if (OwnSelectors.Count > 0)
-            throw new InvalidOperationException("A card selector is already active.");
-        OwnSelectors.Add(selector);
-        return new Scope(() => OwnSelectors.Clear());
-    }
 
     /// <summary><c>CardSelectCmd.PushSelector(selector)</c> on the shared stack.</summary>
     public static IDisposable PushSelector(ICardSelector selector)
@@ -341,50 +270,6 @@ internal static class SimGameApi
     }
 
     // ── AutoSlay watchdog ───────────────────────────────────────────────
-
-    /// <summary>
-    /// A fresh watchdog with the game's default fuse. v0.113.0's constructor
-    /// takes the info and error log sinks (Watchdog.cs:62); they get
-    /// <c>AutoSlayLog.Info</c> / <c>AutoSlayLog.Error</c>, as the game's own
-    /// AutoSlayer passes (AutoSlayer.cs:187) and as older builds' Watchdog
-    /// logs internally. Any constructor shape other than <c>()</c> or
-    /// <c>(Action&lt;string&gt;, Action&lt;string&gt;, optional...)</c> is a
-    /// build this code does not know, and fails here by name.
-    /// </summary>
-    public static Watchdog NewWatchdog()
-    {
-        ConstructorInfo ctor = typeof(Watchdog).GetConstructors()
-            .Where(c =>
-            {
-                ParameterInfo[] p = c.GetParameters();
-                return p.Length == 0
-                    || (p.Length >= 2
-                        && p[0].ParameterType == typeof(Action<string>)
-                        && p[1].ParameterType == typeof(Action<string>)
-                        && p.Skip(2).All(x => x.IsOptional));
-            })
-            .OrderBy(c => c.GetParameters().Length)
-            .FirstOrDefault()
-            ?? throw Missing("Watchdog() / Watchdog(Action<string>, Action<string>, ...)");
-        ParameterInfo[] p = ctor.GetParameters();
-        var args = new object?[p.Length];
-        if (p.Length >= 2)
-        {
-            args[0] = new Action<string>(AutoSlayLog.Info);
-            args[1] = new Action<string>(AutoSlayLog.Error);
-        }
-        for (int i = 2; i < p.Length; i++) args[i] = p[i].DefaultValue;
-        return (Watchdog)ctor.Invoke(args);
-    }
-
-    /// <summary>
-    /// The static the game's own waits reset: <c>AutoSlayer.CurrentWatchdog</c>
-    /// (v0.107.1 / v0.111.0) or <c>Watchdog.Current</c> (v0.113.0, private
-    /// setter). Null when neither exists.
-    /// </summary>
-    public static readonly MethodInfo? SharedWatchdogSetter =
-        typeof(AutoSlayer).GetProperty("CurrentWatchdog", BindingFlags.Public | BindingFlags.Static)?.GetSetMethod(true)
-        ?? typeof(Watchdog).GetProperty("Current", BindingFlags.Public | BindingFlags.Static)?.GetSetMethod(true);
 
     private static object? Invoke(MethodInfo method, object? target, params object?[] args)
     {

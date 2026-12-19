@@ -602,44 +602,6 @@ internal sealed class SimHud
     public void SetAdvisorStatus(SimAdvisorStatus status) =>
         SimToolbar.Instance.SetAdvisorStatus(status);
 
-    /// <summary>The panels moved into or out of the game (FrameLink): redraw
-    /// the standing advice, or the F5 peek, where it now belongs. Main thread.</summary>
-    public void OnFrameUiModeChanged()
-    {
-        if (_peekShowing)
-        {
-            // RenderAdvice leaves a peek alone (Coach style), so move it here:
-            // out of the game it is the frame's alone (ShowPeekLine already
-            // sent it); back in, draw it again.
-            if (FrameLink.UiOutside)
-            {
-                HideInGameAdvicePanel();
-            }
-            else if (!ShowPeekNow())
-            {
-                ShowPeekThinking();
-            }
-            return;
-        }
-        if (_latestAdvice != null)
-        {
-            RenderAdvice(_latestAdvice, _latestPlayer);
-        }
-        else if (FrameLink.UiOutside)
-        {
-            HideInGameAdvicePanel();
-        }
-    }
-
-    private void HideInGameAdvicePanel()
-    {
-        ClearAdvicePanelRows();
-        if (_advicePanel != null && GodotObject.IsInstanceValid(_advicePanel))
-        {
-            _advicePanel.Visible = false;
-        }
-    }
-
     /// <summary>Drop advice + card labels (stale state / combat end).</summary>
     public void ClearAdvice()
     {
@@ -652,7 +614,7 @@ internal sealed class SimHud
             ClearCardLabels();
             SimHighlights.Instance.Clear();
             ClearMapMarkers();
-            ClearAdvicePanel();
+            ClearAdvicePanelRows();
         });
     }
 
@@ -806,15 +768,13 @@ internal sealed class SimHud
         {
             label = L10n.F("{0}  (Instinct)", label);
         }
-        // No "no advice" to the frame first: the peek replaces it.
-        ClearPreActionSurfaces(publish: false);
+        ClearPreActionSurfaces();
         _peekShowing = true;
         try
         {
             if (best?.Col != null && best.Row != null && PeekMapMarker(best))
             {
-                // In game the marker is the peek; the frame gets the line.
-                FrameLink.PublishAdvice(null, L10n.F("AI would: {0}", label));
+                // On the map the marker is the peek.
                 return true;
             }
             // The pick's ring (card, potion, End Turn, reward card, shop
@@ -838,7 +798,7 @@ internal sealed class SimHud
             {
                 return;
             }
-            ClearPreActionSurfaces(publish: false);
+            ClearPreActionSurfaces();
             _peekShowing = true;
             ShowPeekLine(L10n.T("AI is thinking…"), new Color(0.7f, 0.7f, 0.75f));
         });
@@ -861,13 +821,6 @@ internal sealed class SimHud
 
     private void ShowPeekLine(string text, Color color)
     {
-        // Framed: the frame's advice panel shows the peek too (both UI
-        // modes); panels outside the game: only there.
-        FrameLink.PublishAdvice(null, text);
-        if (FrameLink.UiOutside)
-        {
-            return;
-        }
         if (_adviceRows == null || !GodotObject.IsInstanceValid(_adviceRows) ||
             _advicePanel == null || !GodotObject.IsInstanceValid(_advicePanel))
         {
@@ -899,22 +852,13 @@ internal sealed class SimHud
         return false;
     }
 
-    /// <summary>Remove every pre-action advice surface (Coach style).
-    /// <paramref name="publish"/>: also clear the frame's advice panel (not
-    /// when a peek is about to replace it).</summary>
-    private void ClearPreActionSurfaces(bool publish = true)
+    /// <summary>Remove every pre-action advice surface (Coach style).</summary>
+    private void ClearPreActionSurfaces()
     {
         ClearCardLabels();
         SimHighlights.Instance.Clear();
         ClearMapMarkers();
-        if (publish)
-        {
-            ClearAdvicePanel();
-        }
-        else
-        {
-            ClearAdvicePanelRows();
-        }
+        ClearAdvicePanelRows();
         if (_advicePanel != null && GodotObject.IsInstanceValid(_advicePanel))
         {
             _advicePanel.Visible = false;
@@ -938,22 +882,8 @@ internal sealed class SimHud
 
     private void RenderAdvicePanel(SimAdvice advice)
     {
-        // Panels outside the game: the frame draws the advice panel (all of
-        // it -- the frame has the room the in-game toggles were rationing).
-        if (FrameLink.UiOutside)
-        {
-            ClearAdvicePanelRows();
-            if (_advicePanel != null && GodotObject.IsInstanceValid(_advicePanel))
-            {
-                _advicePanel.Visible = false;
-            }
-            _panelAdvice = advice;
-            FrameLink.PublishAdvice(advice);
-            return;
-        }
         ClearAdvicePanelRows();
         _panelAdvice = advice;
-        FrameLink.PublishAdvice(advice); // framed, panels inside: keep the frame current
 
         bool hasRanked = advice.Options.Exists(o => o.PWin != null || o.Q != null || o.VisitShare != null);
         bool hasEval = advice.BestQ != null || advice.PWin != null;
@@ -981,7 +911,6 @@ internal sealed class SimHud
                 _advicePanel.Visible = false;
             }
             _panelAdvice = advice;
-            FrameLink.PublishAdvice(advice);
             return;
         }
 
@@ -1214,37 +1143,6 @@ internal sealed class SimHud
         row.AddChild(SmallLabel(InstinctEstimateText.Caption, new Color(0.6f, 0.6f, 0.65f)));
         return row;
     }
-
-    /// <summary>What the frame's advice panel shows per option, decided here
-    /// once so both panels agree (FrameLink.AdviceDto).</summary>
-    internal readonly record struct OptionFacts(string Label, string Kind, int? Step, string Verdict, bool Hidden);
-
-    /// <summary>
-    /// <see cref="OptionFacts"/> for every option of <paramref name="advice"/>,
-    /// in option order: the label in words, the move's kind ("attack",
-    /// "skill", "power", "potion", "end_turn", "pick", "skip", "other"), its
-    /// plan step, the verdict word, and whether it is a move nobody would
-    /// make. Main thread (reads the hand for the card kinds).
-    /// </summary>
-    internal List<OptionFacts> FactsFor(SimAdvice advice)
-    {
-        Dictionary<SimAdviceOption, int> order = PlanOrder(advice);
-        double? bestQ = advice.BestQ;
-        return advice.Options.ConvertAll(o =>
-        {
-            MarkOption m = o.ToMark();
-            string kind = KindOf(o) switch
-            {
-                RowKind.EndTurn => "end_turn",
-                RowKind k => k.ToString().ToLowerInvariant(),
-            };
-            return new OptionFacts(Words(o.Label), kind, order.TryGetValue(o, out int s) ? s : null,
-                AdviceMarks.RowVerdict(m, bestQ, order.TryGetValue(o, out int st) ? st : null), AdviceMarks.Hidden(m));
-        });
-    }
-
-    /// <summary>The plan's step labels, in words (FrameLink.AdviceDto).</summary>
-    internal static List<string> PlanWords(SimAdvice advice) => advice.Plan.ConvertAll(s => Words(s.Label));
 
     /// <summary>
     /// The step each option is in the turn's plan (1 = the pick), matched by
@@ -1505,16 +1403,7 @@ internal sealed class SimHud
         return toggle;
     }
 
-    /// <summary>Empty the in-game advice panel, and the frame's.</summary>
-    private void ClearAdvicePanel()
-    {
-        FrameLink.PublishAdvice(null);
-        ClearAdvicePanelRows();
-    }
-
-    /// <summary>Empty the in-game advice panel only: for a caller about to
-    /// publish the replacement, so the frame never flashes "No advice" in
-    /// between (and the wire carries one message, not two).</summary>
+    /// <summary>Empty the in-game advice panel.</summary>
     private void ClearAdvicePanelRows()
     {
         if (_adviceRows == null || !GodotObject.IsInstanceValid(_adviceRows))
@@ -1618,7 +1507,7 @@ internal sealed class SimHud
             {
                 return;
             }
-            if (FrameLink.UiOutside || !HudVisible || SimUiHide.Hidden || !MpTeamView.IsMultiplayer)
+            if (!HudVisible || SimUiHide.Hidden || !MpTeamView.IsMultiplayer)
             {
                 if (_teamHudKey.Length > 0 || _globalPanel.Visible || _partnerColumn.Visible)
                 {

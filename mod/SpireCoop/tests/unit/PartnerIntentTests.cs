@@ -20,6 +20,7 @@ internal static class PartnerIntentTests
             Board(check);
             Views(check);
             Text(check);
+            RemoteFriend(check);
         }
         finally
         {
@@ -191,5 +192,47 @@ internal static class PartnerIntentTests
         check("text: zh verbs", PartnerIntentText.Label("End turn"), "结束回合");
         check("text: zh status", PartnerIntentText.Status(new PartnerSeatIntent { WaitForName = "螃蟹" }, PartnerIntentStatus.Waiting), "等待 螃蟹 先行动");
         check("text: zh view names", string.Join("/", Enum.GetValues<MpAdviceView>().Select(MpAdviceViews.Describe)), "我的视角/只看 AI/AI + 我/全局");
+    }
+
+    /// <summary>A co-op friend's board, fed by the host's snapshots (MpAdviceSyncManager):
+    /// wait target + awaited move, the voters an AI waits on, the host's history line.</summary>
+    private static void RemoteFriend(Action<string, string?, string?> check)
+    {
+        L10n.Override = "en";
+        var b = new PartnerIntentBoard();
+        b.OnCombatStarted();
+        b.OnRemotePartnerSnapshot(1, "AI-1", PartnerIntentStatus.Waiting, PartnerHold.FirstPlay,
+            new List<IntentOption> { new("wait for you: Bash → Nibbit", 0.6, true), new("Strike", 0.3, false) },
+            "you", 0, "Bash → Nibbit", "Recent: Defend 40%", null, 1.0);
+        PartnerSeatIntent s = b.Seat(1)!;
+        check("remote: waits on a seat and a move", PartnerIntentText.Status(s, PartnerIntentStatus.Waiting),
+            "waiting for you to play first: Bash → Nibbit");
+        check("remote: wait seat kept", s.WaitForSeat?.ToString(), "0");
+        PartnerIntentViewText view = PartnerIntentText.Build(b, 1.0, MpAdviceView.AiAndMe, 5);
+        check("remote: host history line shown when this board has none", view.Partners[0].History, "Recent: Defend 40%");
+        check("remote: history hidden when the setting is 0", PartnerIntentText.Build(b, 1.0, MpAdviceView.AiAndMe, 0).Partners[0].History, null);
+        check("remote: wait option first", view.Partners[0].Options[0].IsWait.ToString(), "True");
+
+        b.OnRemotePartnerSnapshot(1, "AI-1", PartnerIntentStatus.Held, PartnerHold.HumanVotes,
+            new List<IntentOption>(), null, null, null, null, "Alice, Bob", 2.0);
+        check("remote: AI waits on named voters", PartnerIntentText.Status(b.Seat(1)!, PartnerIntentStatus.Held),
+            "waiting for Alice, Bob to vote");
+        b.OnRemotePartnerSnapshot(1, "AI-1", PartnerIntentStatus.Held, PartnerHold.EndTurn,
+            new List<IntentOption>(), null, null, null, null, "Alice", 3.0);
+        check("remote: voters only while holding for the vote", b.Seat(1)!.WaitingVoters, null);
+
+        b.OnTurnStarted();
+        check("remote: a new turn clears the wait target", $"{b.Seat(1)!.WaitForSeat?.ToString() ?? "-"}/{b.Seat(1)!.WaitForMove ?? "-"}", "-/-");
+
+        // Host side: a WAIT with a target, then the AI acts -> target cleared.
+        var host = new PartnerIntentBoard();
+        host.OnWait(2, new List<IntentOption> { new("wait", 0.5, true) }, "Crab", 1.0, 0, "Bash → Nibbit");
+        check("host: OnWait records seat + move", $"{host.Seat(2)!.WaitForSeat}/{host.Seat(2)!.WaitForMove}", "0/Bash → Nibbit");
+        host.OnActed(2, new List<IntentOption>(), new PartnerHistoryEntry("Strike", 0.4, 1, PartnerActionMark.None), 2.0);
+        check("host: acting clears the wait target", $"{host.Seat(2)!.WaitForSeat?.ToString() ?? "-"}/{host.Seat(2)!.WaitForMove ?? "-"}", "-/-");
+
+        L10n.Override = "zh";
+        check("remote: zh wait move", PartnerIntentText.Status(new PartnerSeatIntent { WaitForName = "你", WaitForMove = "痛击" }, PartnerIntentStatus.Waiting), "正在等 你 先打：痛击");
+        L10n.Override = "en";
     }
 }

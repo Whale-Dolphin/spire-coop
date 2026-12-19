@@ -101,11 +101,11 @@ internal static partial class ZhText
         ("Send it to the Spire Mentor developers", "发送给 Spire Mentor 开发者"),
         ("Save to file only", "仅保存为文件"),
         ("Write it to a file and send nothing", "写入文件，不发送任何内容"),
-        ("Open folder", "打开文件夹"),
-        ("Show the saved reports", "显示已保存的报告"),
+        ("Copy folder path", "复制文件夹路径"),
+        ("Copy where the saved reports are to the clipboard", "把已保存报告所在的文件夹路径复制到剪贴板"),
         ("Bug reports are in {0}", "问题报告位于 {0}"),
 
-        // Action-log notes of the advisor lanes (SimAdvisor, SimAdvisorProcess, SimAdvisorAutoplay)
+        // Action-log notes of the advisor lanes (SimAdvisor)
         ("— combat ended —  HP {0}/{1}", "— 战斗结束 —  生命 {0}/{1}"),
         ("— combat ended —", "— 战斗结束 —"),
         ("Auto-play off — run over", "自动游玩已关闭 — 本局结束"),
@@ -127,7 +127,6 @@ internal static partial class ZhText
         ("Engine build finished — starting the advisor.", "引擎构建完成 — 正在启动顾问。"),
         ("Building the Rust engine — first advisor launch after an engine change. This takes MINUTES (~14 on a cold build); leave the game running or the build is killed and starts over. Pre-build it with `just advisor-warm` in sts2-pycli to skip this wait.",
             "正在构建 Rust 引擎 — 引擎更新后首次启动顾问。这需要数分钟（冷构建约 14 分钟）；请保持游戏运行，否则构建会被终止并重新开始。可在 sts2-pycli 中运行 `just advisor-warm` 预先构建，以跳过等待。"),
-        ("hands-free: advisor mode on (advisor_autoplay)", "免操作：顾问模式已开启（advisor_autoplay）"),
 
         // Combat events in the action log (SimAdvisor CombatEventText)
         ("{0} auto-played {1}{2}.", "{0} 自动打出了 {1}{2}。"),
@@ -189,7 +188,7 @@ internal static partial class ZhText
         ("{0} needs Advisor mode: {1}.", "{0} 需要顾问模式：{1}。"),
         ("the AI is already playing (Autopilot) -- press F8 to take over", "AI 已经在玩（自动驾驶）— 按 F8 接管"),
         ("press F8 to turn Advisor mode on", "按 F8 开启顾问模式"),
-        // The surfaces callers name (SimHotkeys, SimToolbar, FrameLink, SimAiPartner).
+        // The surfaces callers name (SimHotkeys, SimToolbar, SimAiPartner).
         ("F6 (AI takes this decision)", "F6（由 AI 做这个决定）"),
         ("Shift+F6", "Shift+F6"),
         ("F7 (AI plays until you stop)", "F7（AI 一直玩，直到你停止）"),
@@ -214,14 +213,10 @@ internal static partial class ZhText
         ("opened the bug report dialog", "已打开问题报告对话框"),
         ("sending a bug report (see the action log)", "正在发送问题报告（见操作日志）"),
         ("saving a bug report (see the action log)", "正在保存问题报告（见操作日志）"),
-        ("waitmult -> {0:0.###} (applies while Autopilot)", "waitmult -> {0:0.###}（自动驾驶时生效）"),
-        ("animmult -> {0:0.###} (applies while Autopilot)", "animmult -> {0:0.###}（自动驾驶时生效）"),
         ("unknown subcommand '{0}'. {1}", "未知子命令“{0}”。{1}"),
         (" (autopilot stopped)", "（自动驾驶已停止）"),
-        ("Autopilot starts new runs only with auto_start=true in SpireMentor.conf at launch; 'spirementor attach' hands it the run in progress.",
-            "自动驾驶只有在启动时于 SpireMentor.conf 中设置 auto_start=true 才会开始新的对局；“spirementor attach”可把当前对局交给它。"),
-        ("Spire Mentor control: show status, switch mode, hand the run to Autopilot, set game speed / HUD / autopilot multipliers.",
-            "Spire Mentor 控制：显示状态、切换模式、把对局交给自动驾驶、设置游戏速度 / HUD / 自动驾驶倍率。"),
+        ("Spire Mentor control: show status, switch mode, set game speed / HUD, open the log or a bug report.",
+            "Spire Mentor 控制：显示状态、切换模式、设置游戏速度 / HUD、打开日志或问题报告。"),
         ("Autopilot attached: the bridge agent plays this run from here.", "自动驾驶已接管：桥接代理从这里继续这局。"),
         ("Autopilot could not attach (see the log).", "自动驾驶无法接管（见日志）。"),
         ("No run in progress to attach to: start or continue a run first.", "没有进行中的对局可接管：请先开始或继续一局。"),

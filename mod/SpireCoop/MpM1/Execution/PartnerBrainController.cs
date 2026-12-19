@@ -562,15 +562,7 @@ internal sealed class PartnerBrainController
             recorded = RecordIntent(seat, run, decision, keptOrigIndices, rowSeats, reply);
             if (recorded)
             {
-                MpAdviceSyncManager.Instance.PublishFromHost(
-                    run,
-                    decision,
-                    keptOrigIndices,
-                    rowSeats,
-                    reply,
-                    _waitCoord.BoardEpoch,
-                    CombatManager.Instance.IsInProgress,
-                    _client.LastHandshake?.GlobalActions == true);
+                MpAdviceSyncManager.Instance.OnPartnersChanged(run, _waitCoord.BoardEpoch);
             }
             if (reply.IsWait)
             {
@@ -657,7 +649,9 @@ internal sealed class PartnerBrainController
 
             if (reply.IsWait)
             {
-                string? waitFor = reply.WaitFor is { Seat: >= 0 } wf && wf.Seat < run.Players.Count ? MpM1AdviceMapper.SeatName(run, wf.Seat) : null;
+                int? waitSeat = reply.WaitFor is { Seat: >= 0 } wf && wf.Seat < run.Players.Count ? wf.Seat : null;
+                string? waitFor = waitSeat is int ws ? MpM1AdviceMapper.SeatName(run, ws) : null;
+                string? waitMove = null;
                 // Global WAIT: the team's best move is the awaited teammate's. Always show it as a
                 // real action row with its probability bar above this AI's own moves.
                 if (rowSeats != null)
@@ -666,6 +660,7 @@ internal sealed class PartnerBrainController
                         && w.ActionIndex >= 0 && w.ActionIndex < nRows && w.ActionIndex < reply.Probs.Count)
                     {
                         string move = MpM1AdviceMapper.RowLabel(run, decision, keptOrigIndices[w.ActionIndex], w.Seat);
+                        waitMove = move;
                         options.Insert(0, new IntentOption(L10n.F("wait for {0}: {1}", waitFor, move), reply.Probs[w.ActionIndex], IsWait: true));
                     }
                     else
@@ -681,7 +676,7 @@ internal sealed class PartnerBrainController
                         options.Insert(0, new IntentOption(waitLabel, waitProb, IsWait: true));
                     }
                 }
-                Board.OnWait(seat, options, waitFor, now);
+                Board.OnWait(seat, options, waitFor, now, waitSeat, waitMove);
                 return true;
             }
             if (reply.ActionIndex < 0 || reply.ActionIndex >= nRows

@@ -32,10 +32,8 @@ public static class MainFile
     public const string ModVersion = "0.1.0";
 
     private static Harmony? _patcher;
-    private static SimAutoSlayer? _autoSlayer;
 
     private static readonly TimeSpan GameStartupWait = TimeSpan.FromSeconds(60);
-    private const string MainMenuNodePath = "/root/Game/RootSceneContainer/MainMenu";
 
     /// <summary>
     /// Mod entry point, called by the game's mod loader on the main thread.
@@ -49,17 +47,12 @@ public static class MainFile
         SimConfig config = SimConfig.Instance;
         SimRuntime.InitializeFrom(config);
         SimLanguage.Install(config);
-        Logger.Log($"Startup mode: {SimRuntime.Mode} (auto_start={config.AutoStart})");
+        Logger.Log($"Startup mode: {SimRuntime.Mode}");
 
         try
         {
             _patcher = new Harmony(ModId);
 
-            // First: it must see the runtime's signal actions before the
-            // game's Sentry shutdown drops them (LinuxCrashGuard.cs).
-            LinuxCrashGuard.Install(_patcher);
-
-            ApplyPatch(typeof(IsReleaseGamePatch));
             ApplyPatch(typeof(CardSelectContextPatch));
             ApplyPatch(typeof(CardSelectContextNoPrefsPatch));
             ShieldBaseLibDamagePreview();
@@ -67,8 +60,6 @@ public static class MainFile
             // 8x on a slow frame made a hand card spin forever (SimStableLerp.cs).
             SimStableLerp.Install(_patcher);
             ApplyPatch(typeof(GameQuitPatch));
-            ApplyPatch(typeof(FrameFullscreenPatch));
-            ApplyPatch(typeof(FrameWindowedDisplayPatch));
             ApplyPatch(typeof(HotkeyResetPatch));
             // Coach capture (PROTOCOL.md v5 human_action): the human's end
             // turn and their event / campfire picks.
@@ -87,15 +78,6 @@ public static class MainFile
             }
             try
             {
-                SimNoSaves.InstallIfRequested(_patcher);
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"  SKIP: SimNoSaves - {ex.Message} (this instance may write the profile)");
-            }
-
-            try
-            {
                 SimSnapshots.Install(_patcher);
             }
             catch (Exception ex)
@@ -105,10 +87,6 @@ public static class MainFile
 
             if (config.SpeedPatches)
             {
-                ApplyPatch(typeof(WaitSpeedPatch));
-                ApplyPatch(typeof(AnimationSpeedPatch));
-                ApplyPatch(typeof(CardTrailOffPatch));
-                ApplyPatch(typeof(HandCardSnapPatch));
                 ApplyPatch(typeof(PunchOffIdleLoopPatch));
             }
             else
@@ -131,9 +109,6 @@ public static class MainFile
             Logger.Log($"TCP bridge failed to start: {ex.Message}");
         }
 
-        // Launched by the Spire Mentor frame: feed its panels (FrameLink.cs).
-        FrameLink.Start();
-
         try
         {
             SpireMentorModConfig.Register();
@@ -141,14 +116,6 @@ public static class MainFile
         catch (Exception ex)
         {
             Logger.Log($"Settings page registration failed (non-fatal): {ex.Message}");
-        }
-
-        // The panels in their own window when the player asked for that (a
-        // persisted setting, so after Register): the mod starts the frame
-        // next to this game. Not in Autopilot (sweeps, climbs).
-        if (SimRuntime.Mode != SimMode.Autopilot)
-        {
-            SimFrameLauncher.OpenAtStartupIfWanted();
         }
 
         if (SimMp.SpeedOverride is double speed)
@@ -169,29 +136,12 @@ public static class MainFile
         SimAdvisor.Instance.Prime();
         TaskHelper.RunSafely(InstallAdvisorHooksWhenReadyAsync());
 
-        if (SimRuntime.Mode == SimMode.Autopilot)
-        {
-            TaskHelper.RunSafely(LaunchSimAutoSlayAsync(config));
-        }
-        else
-        {
-            Logger.Log("Auto-start is off; autopilot not launched.");
-        }
-
-        if (config.AdvisorAutoplay)
-        {
-            SimAdvisorAutoplay.ArmWhenRunStarts();
-            SimCoopDummy.InstallIfRequested();
-        }
-        else if (SimRuntime.Mode == SimMode.Off && SpireMentorModConfig.CoachOnAtLaunch &&
-                 SimAdvisorProcess.CanStartAtLaunch())
+        if (SimRuntime.Mode == SimMode.Off && SpireMentorModConfig.CoachOnAtLaunch)
         {
             // Enabling the mod in the game's mod list should be the only step;
-            // a second "now switch the coach on" confused players. Autopilot
-            // (auto_start, every sweep) and the advisor_autoplay harness never
-            // reach this branch. Only where an advisor can start (Windows, or
-            // a packaged binary for this platform: Linux x64 today), else the
-            // toolbar would just read "crashed".
+            // a second "now switch the coach on" confused players. The advisor
+            // itself is started by the player (SpireCoop Launcher); until it
+            // connects the toolbar says so.
             TaskHelper.RunSafely(CoachOnWhenReadyAsync());
         }
 
@@ -214,113 +164,6 @@ public static class MainFile
         AppDomain.CurrentDomain.ProcessExit += (_, _) => SimShutdown.Run("ProcessExit");
 
         Logger.Log($"=== {ModId} ready ===");
-    }
-
-    /// <summary>
-    /// Stop the autopilot session so a human can take the controls, and
-    /// report whether there was one to stop. Called by every "leave Autopilot"
-    /// entry point (F8, `spirementor mode`, the settings page).
-    ///
-    /// Autopilot is armed by SpireMentor.conf's persistent `auto_start=true`,
-    /// which the sweep lane needs -- so refusing to leave it (the old
-    /// behavior) meant any human session started after a sweep was stuck with
-    /// the AI's game modifiers and no way out.
-    /// </summary>
-    public static bool StopAutopilot()
-    {
-        SimAutoSlayer? slayer = _autoSlayer;
-        _autoSlayer = null;
-        if (slayer == null)
-        {
-            return false;
-        }
-        try
-        {
-            slayer.Stop();
-            Logger.Log("Autopilot stopped by user; game handed back to the player.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"Autopilot stop failed: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Hand the run in progress to Autopilot: the connected bridge agent plays
-    /// it from the current floor to its end (AutopilotAttach.cs). The way back
-    /// after <see cref="StopAutopilot"/>, and the way to start Autopilot on a
-    /// run that did not begin under it. Returns null on success, else why it
-    /// refused (nothing changed then). Main thread: it reads the screen.
-    /// </summary>
-    public static AttachRefusal? AttachAutopilot()
-    {
-        AttachRefusal? refusal = AutopilotAttach.Check(
-            runInProgress: SimAutoSlayer.RunInProgress,
-            multiplayer: SimMp.IsMultiplayer,
-            loopRunning: SimAutoSlayer.LoopRunning,
-            clientConnected: BridgeServer.Instance.IsClientConnected,
-            overlayInFight: SimAutoSlayer.OverlayInFight());
-        if (refusal != null)
-        {
-            Logger.Log($"Attach refused: {refusal}");
-            return refusal;
-        }
-        AttachEntry entry = SimAutoSlayer.CurrentAttachEntry();
-        SimMode previousMode = SimRuntime.Mode;
-        AdviceStyle previousStyle = SimRuntime.Style;
-        // An idle slayer (its loop finished) is reused; Start/StartAttached
-        // re-arm it either way.
-        SimAutoSlayer slayer = _autoSlayer ?? new SimAutoSlayer(SimConfig.Instance);
-        slayer.StartAttached(entry, () => HandBackAfterAttachedRun(slayer, previousMode, previousStyle));
-        _autoSlayer = slayer;
-        // Leaving Advisor mode disarms F7 autoplay and autobattle by itself.
-        SimRuntime.Mode = SimMode.Autopilot;
-        Logger.Log($"Autopilot attached to the run in progress ({entry}).");
-        return null;
-    }
-
-    /// <summary>
-    /// After an attached run ends, give the game back in the mode it was
-    /// attached from. Left armed, the slayer kept AutoSlayerCheck live, so a
-    /// bridge client connecting later would flip the player's own next run
-    /// non-interactive (waits and animations skipped) with no loop driving
-    /// it -- seen in the PR #1941 live test. An attach from Autopilot (a
-    /// sweep session) stays in Autopilot, as before.
-    /// </summary>
-    private static void HandBackAfterAttachedRun(SimAutoSlayer slayer, SimMode previousMode, AdviceStyle previousStyle)
-    {
-        if (!AutopilotAttach.HandsBackAfterRun(attachedFromAutopilot: previousMode == SimMode.Autopilot))
-        {
-            return;
-        }
-        if (Interlocked.CompareExchange(ref _autoSlayer, null, slayer) != slayer)
-        {
-            return; // a takeover or a new session already replaced it
-        }
-        try
-        {
-            slayer.Stop();
-            SimRuntime.SetModeAndStyle(previousMode, previousStyle);
-            Logger.Log($"Attached run over: back to {previousMode} ({previousStyle}).");
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"Hand-back after the attached run failed: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Stop the autopilot session without the "handed back to the player"
-    /// framing -- the player is leaving, not taking over. Used by
-    /// <see cref="SimShutdown"/>.
-    /// </summary>
-    internal static void StopAutopilotQuietly()
-    {
-        SimAutoSlayer? slayer = _autoSlayer;
-        _autoSlayer = null;
-        slayer?.Stop();
     }
 
     /// <summary>
@@ -452,28 +295,6 @@ public static class MainFile
             "NGame.Instance did not appear");
     }
 
-    /// <summary>
-    /// Waits for the game node and a visible main menu, then starts the
-    /// autopilot. Timeouts propagate to TaskHelper.RunSafely (no retry).
-    /// </summary>
-    private static async Task LaunchSimAutoSlayAsync(SimConfig config)
-    {
-        Logger.Log("Autopilot: waiting for the game and the main menu...");
-        using var startupCts = new CancellationTokenSource(GameStartupWait);
-        CancellationToken ct = startupCts.Token;
-
-        await WaitHelper.Until(() => NGame.Instance != null, ct, GameStartupWait,
-            "NGame.Instance did not appear");
-
-        await WaitHelper.Until(() =>
-        {
-            Window root = ((SceneTree)Engine.GetMainLoop()).Root;
-            return root.GetNodeOrNull<Control>(MainMenuNodePath) is Control menu && menu.IsVisibleInTree();
-        }, ct, GameStartupWait, "Main menu did not become visible");
-
-        _autoSlayer = new SimAutoSlayer(config);
-        _autoSlayer.Start();
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -541,56 +362,13 @@ public static class RestOptionSelectedPatch
 }
 
 /// <summary>
-/// Reports the game as a non-release build while autopilot is engaged.
-/// IsReleaseGame()==false unlocks the NonInteractiveMode/AutoSlay code paths
-/// the autopilot relies on, but it also loosens NClickableControl's
-/// SceneTree.Paused guard and exposes debug affordances -- so a human-played
-/// game must keep seeing the vanilla answer.
-/// </summary>
-[HarmonyPatch(typeof(NGame), nameof(NGame.IsReleaseGame))]
-public static class IsReleaseGamePatch
-{
-    [HarmonyPrefix]
-    static bool Prefix(ref bool __result)
-    {
-        if (!SimRuntime.AutopilotEngaged)
-        {
-            return true; // run original
-        }
-        __result = false;
-        return false;
-    }
-}
-
-/// <summary>
-/// Scales the game's fast/standard wait durations while speedups are engaged.
-/// Harmony binds prefix arguments by name, hence the exact parameter names.
-/// </summary>
-[HarmonyPatch(typeof(Cmd), nameof(Cmd.CustomScaledWait))]
-public static class WaitSpeedPatch
-{
-    [HarmonyPrefix]
-    static void Prefix(ref float fastSeconds, ref float standardSeconds)
-    {
-        if (!SimRuntime.SpeedupsEngaged)
-        {
-            return;
-        }
-        float multiplier = SimRuntime.WaitMultiplier;
-        fastSeconds *= multiplier;
-        standardSeconds *= multiplier;
-    }
-}
-
-/// <summary>
-/// Skip PunchOff's decorative punching loop while the speedups are engaged.
+/// Skip PunchOff's decorative punching loop when its waits cannot yield.
 ///
 /// PunchOff.PunchEachOther is an unbounded `while (!_punchCts.IsCancellation-
 /// Requested)` that runs until the player picks an option. Its only brake is
-/// four awaits, all of which we have removed: SimAutoSlayer sets
-/// PrefsSave.FastMode to Instant (SimAutoSlayer.cs:408), and Cmd.Wait returns
-/// synchronously in that mode -- no timer, no yield (Cmd.cs:35). The loop
-/// becomes a hot spin.
+/// four awaits, and with PrefsSave.FastMode == Instant Cmd.Wait returns
+/// synchronously -- no timer, no yield (Cmd.cs:35). The loop becomes a hot
+/// spin.
 ///
 /// Live on 2026-08-27 that cost two graded runs of logs/barrier-test2 and
 /// every attempt to resume them. Each iteration instantiates a hit-spark
@@ -606,12 +384,7 @@ public static class WaitSpeedPatch
 /// rewards are all generated elsewhere. Skipping it removes the spin at the
 /// source rather than trying to out-run it.
 ///
-/// Gated on whether Cmd.Wait will actually yield, NOT on SpeedupsEngaged.
-/// That distinction cost a verification run. SpeedupsEngaged requires
-/// AdvisorAutoplayArmed, and autoplay arms on a delay after launch, while a
-/// RESUMED run enters its room almost immediately -- so AfterEventStarted
-/// fired with the gate still false, the original loop ran, and by the time
-/// autoplay armed the spin already owned the main thread. The condition that
+/// Gated on whether Cmd.Wait will actually yield. The condition that
 /// actually decides whether this loop is dangerous is the one inside Cmd.Wait
 /// (Cmd.cs:35): NonInteractiveMode.IsActive or FastMode == Instant means the
 /// awaits return synchronously and the loop cannot pace itself. Gate on the
@@ -658,123 +431,6 @@ public static class PunchOffIdleLoopPatch
 }
 
 /// <summary>
-/// Scales Spine animation playback while speedups are engaged. The prefix
-/// parameter must be named <c>scale</c> to match the original signature.
-/// </summary>
-[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Bindings.MegaSpine.MegaAnimationState),
-    nameof(MegaCrit.Sts2.Core.Bindings.MegaSpine.MegaAnimationState.SetTimeScale))]
-public static class AnimationSpeedPatch
-{
-    [HarmonyPrefix]
-    static void Prefix(ref float scale)
-    {
-        if (SimRuntime.SpeedupsEngaged)
-        {
-            scale *= SimRuntime.AnimMultiplier;
-        }
-    }
-}
-
-/// <summary>
-/// Skip the card-trail VFX (<c>NCardTrail._Process</c>) while speedups are
-/// engaged.
-///
-/// At sped-up animation rates a card can move a large distance between two
-/// rendered frames, and <c>NCardTrail.CreatePoint</c> back-fills the gap
-/// with one interpolated point every 48 px in an UNBOUNDED loop
-/// (NCardTrail.cs:144). The first unattended advisor-autoplay run at
-/// anim x5 + TimeScale 4 died to exactly that:
-/// <c>System.OutOfMemoryException: Array dimensions exceeded supported
-/// range</c> out of <c>List&lt;T&gt;.AddWithResize</c> under
-/// <c>NCardTrail.CreatePoint</c> (2026-08-10 smoke run, act 2), which means
-/// the computed hop was effectively infinite. The trail is pure eye candy;
-/// with no audience it is dropped entirely rather than bounded. The prefix
-/// leaves the node's state untouched, so an attended session (patch
-/// inactive) resumes normally.
-/// </summary>
-[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NCardTrail), "_Process")]
-public static class CardTrailOffPatch
-{
-    [HarmonyPrefix]
-    static bool Prefix()
-    {
-        return !SimRuntime.SpeedupsEngaged; // false = skip original
-    }
-}
-
-/// <summary>
-/// Snap hand cards to their target transform instead of gliding, while
-/// speedups are engaged.
-///
-/// The hand's card motion is NOT a tween and NOT a Spine animation, so
-/// neither WaitSpeedPatch nor AnimationSpeedPatch touches it.
-/// <c>NHandCardHolder</c> runs three async per-frame lerp loops
-/// (<c>AnimPosition</c>/<c>AnimAngle</c>/<c>AnimScale</c>, whose own comment
-/// says "This is NOT a timer-based tween") that ease toward the target at a
-/// hardcoded rate — <c>delta * 7f</c> for position, 10f angle, 8f scale
-/// (NHandCardHolder.cs:557/578/600).
-///
-/// `delta` scales with <c>Engine.TimeScale</c>, so at time_scale 4 the glide
-/// is 4x faster — but WaitMultiplier 0.1 makes the pacing BETWEEN actions
-/// ~40x faster. That 10:1 mismatch is visible as cards being flung onto the
-/// screen faster than they can land: each new draw restarts the lerp while
-/// the previous cards are still in flight, so a partially-drawn card sits
-/// over the board most of the time and the run becomes unwatchable (reported
-/// 2026-08-10 during the first A8 run at the new budgets).
-///
-/// Fix the mismatch at the cheap end: with no audience the glide conveys
-/// nothing, so postfix the three public target setters to apply the value
-/// immediately. Angle and scale reuse the game's own
-/// <c>SetAngleInstantly</c>/<c>SetScaleInstantly</c> (which cancel the
-/// in-flight loop); position has no such helper, so it assigns directly —
-/// the loop then finds itself already at the target and exits through its
-/// own snap threshold. Nothing is skipped and no private state is touched,
-/// so an attended session (patch inactive) animates exactly as before.
-/// </summary>
-[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder))]
-public static class HandCardSnapPatch
-{
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder.SetTargetPosition))]
-    static void PositionPostfix(
-        MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder __instance,
-        Vector2 position)
-    {
-        if (!SimRuntime.SpeedupsEngaged)
-        {
-            return;
-        }
-        ((Control)(object)__instance).Position = position;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder.SetTargetAngle))]
-    static void AnglePostfix(
-        MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder __instance,
-        float angle)
-    {
-        if (!SimRuntime.SpeedupsEngaged)
-        {
-            return;
-        }
-        __instance.SetAngleInstantly(angle);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder.SetTargetScale))]
-    static void ScalePostfix(
-        MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder __instance,
-        Vector2 scale)
-    {
-        if (!SimRuntime.SpeedupsEngaged)
-        {
-            return;
-        }
-        __instance.SetScaleInstantly(scale);
-    }
-}
-
-/// <summary>
 /// Keep the game's hit-stop VFX from cancelling the chosen game speed.
 ///
 /// <c>NHitStop.HitStopTask</c> (v0.107.1) drives <c>Engine.TimeScale</c> to
@@ -811,18 +467,9 @@ public static class HitStopTimeScalePatch
 }
 
 /// <summary>
-/// Shut the mod down on the game's own quit path.
-///
-/// <c>NGame.Quit</c> is what the main menu's Quit button calls
-/// (NMainMenu.cs:959) and it ends in <c>GetTree().Quit(0)</c>. The
-/// <c>AppDomain.ProcessExit</c> hook that used to be the only shutdown path
-/// does not reliably run when Godot tears the runtime down, which left the
-/// advisor child process alive -- and Steam keeps reporting the GAME as
-/// running for as long as any process in its tree is (reported 2026-08-08:
-/// "quit the game, Steam still shows it running, had to force-terminate").
-/// This is the graceful path; <see cref="SimJobObject"/> is the guarantee
-/// for the paths that never reach any managed code at all (Alt+F4, Steam's
-/// stop button, a crash).
+/// Shut the mod down on the game's own quit path (<c>NGame.Quit</c>, the
+/// main menu's Quit button): closes the loopback connections. The mod starts
+/// no other process, so nothing can outlive the game.
 /// </summary>
 [HarmonyPatch(typeof(NGame), nameof(NGame.Quit))]
 public static class GameQuitPatch
@@ -834,8 +481,8 @@ public static class GameQuitPatch
 /// <summary>
 /// Latest CardSelectCmd entry-point context, captured just before the game
 /// calls ICardSelector.GetSelectedCards (whose signature drops it). Written
-/// by the two patches below; consumed-and-cleared by SimCardSelector when it
-/// builds the card_select message. Game logic is single-threaded per
+/// by the two patches below; read by SimScreenAdvice when it builds the
+/// card_select advice request. Game logic is single-threaded per
 /// selection, and nested CardSelectCmd calls (e.g. FromDeckForRemoval ->
 /// FromDeckGeneric) share one prompt, so last-write-wins is correct for the
 /// semantic PromptKey; Source is best-effort (innermost entry point).
@@ -950,7 +597,7 @@ public static class SimCardSelectContext
     /// <c>SignalPlayerChoiceEnded</c> (CardSelectCmd.cs:462-466, :523-526);
     /// with one installed it skips both, so a pick in a turn's setup no
     /// longer paused it and the turn's later hooks ran after the pick
-    /// (GH #1367). <see cref="SimCardSelector"/> puts the bracket back.
+    /// (GH #1367). A selector that answers for the game puts the bracket back.
     /// </summary>
     public static PlayerChoiceContext? ChoiceContext;
     public static Player? ChoicePlayer;

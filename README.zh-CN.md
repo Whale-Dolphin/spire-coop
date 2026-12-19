@@ -17,6 +17,19 @@
 
 ---
 
+## 下载与安装指南
+
+1. 所有玩家在 Steam 创意工坊订阅 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 和 SpireCoop（上架后可用）。仅接收建议的好友无需安装 Python 或权重。
+2. 房主或单机玩家从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) 获取 SpireCoop-Launcher.zip 和 SHA256SUMS，核对并解压。按下方环境搭建说明安装 SpireNet，用正版游戏生成本地词表和目录文件。
+3. 在启动器目录运行下列命令。启动器按 manifest.json 下载并校验 global-b2-bf16.pt。也可从同一发布页手动下载并核对权重，在第二条命令后加 `--offline --checkpoint global-b2-bf16.pt`。Mod 本身不启动外部进程。
+
+```sh
+python -m pip install .
+python spirecoop_launcher.py --vocab-dir /path/to/spirenet/host/vocab
+```
+
+[Global B2](docs/MODEL_CARD.md)
+
 ## 最新实验结果（进阶 10 / 真实 C# SpireHost）
 
 ### 多人合作胜率（1–4 座，6 角色随机阵容，每档 `n=200` 局）
@@ -36,18 +49,6 @@
 
 ---
 
-## 下载与安装指南
-
-- **方式一：通过 Steam 创意工坊安装（推荐普通玩家与联机好友）**
-  1. 先订阅前置 Mod **[BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127)**（`>= 3.4.7`）。
-  2. 订阅 **SpireCoop** 创意工坊页面*（上架后补充直达链接）*。
-  3. **联机好友**：完成！直接进房即可通过 Steam P2P 实时查看房主推送的概率面板，无需 Python、无需显卡、无需权重。
-- **方式二：通过 GitHub Releases 手动下载（含房主模型权重）**
-  1. 前往 **[GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases)** 下载最新 `SpireCoop` 发布包，将 `SpireCoop/` 解压至 `<游戏目录>/mods/SpireCoop/`（需与 `BaseLib` 并列）。
-  2. **房主**运行 AI 队友或本地推理时，从同一 Release 页面下载模型权重并核对 SHA-256，按下方说明启动本机 `spire-coop-mod-server`。
-
----
-
 ## 目录结构
 
 ```text
@@ -64,7 +65,6 @@ spire-coop/
 ├── configs/                     # 环境变量模板、推荐配方 JSON、创意工坊 VDF 模板与冻结评测种子面板
 ├── scripts/                     # CLI 入口脚本、创意工坊打包脚本与 `check_repo_hygiene.py` 卫生检查
 ├── mod/SpireCoop/               # 单人 + 多人统一版 C# Mod（`SpireCoop` 0.1.0，含原生 HUD、AI 队友与 BaseLib 4 人 P2P 同步）
-├── infra/g4/                    # 远端 Linux GPU / Colab G4 编排脚本（仅供参考）
 ├── docs/                        # 架构设计、创意工坊上架手册、4 人 P2P 同步设计、配方与探索归档
 └── tests/                       # 单元测试、就绪测试、推理 API 测试、仓库卫生守卫与可选真机 E2E 冒烟
 ```
@@ -106,15 +106,11 @@ python scripts/train_solo_distill.py --help
 # 2. 单人 PPO（SpireNet v2.0 配方）
 python scripts/train_solo_ppo.py --help
 
-# 3. 多人 M1 多座位蒸馏（从单人基座热启动）
-python scripts/train_mp_m1.py --help
-
-# 4. 多人 M2 CTDE PPO（SpireNet v2.0 配方）
-python scripts/train_mp_m2.py --help
-
-# 5. 1–4 座批量多人评测与里程碑配对门禁
-python scripts/eval_mp.py --help
-python scripts/eval_mp_gate.py --help
+# Global B2 (SPIRE_SOLO_CKPT for Solo initialization)
+python scripts/train_global_sft.py --help
+python scripts/train_global_ppo.py --help
+python scripts/eval_global.py --help
+python scripts/export_global_weights.py --help
 ```
 
 ---
@@ -155,6 +151,10 @@ python3 scripts/check_repo_hygiene.py
 
 ---
 
+## 许可证
+
+MIT License — Copyright (c) 2026 the spire-coop authors。详见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)。
+
 ## 使用的开源项目与致谢说明
 
 本项目基于《杀戮尖塔2》开源生态构建，完整许可原文与逐文件声明见 [`NOTICE`](NOTICE) 与 [`mod/SpireCoop/LICENSE.SpireMentor`](mod/SpireCoop/LICENSE.SpireMentor)。
@@ -168,7 +168,3 @@ python3 scripts/check_repo_hygiene.py
 | **[PyTorch](https://pytorch.org/) & [NumPy](https://numpy.org/)** | PyTorch / NumPy 社区（BSD-3） | 房主本机训练、评测与神经网络推理后端（`spire-coop-mod-server`）。 | 外部 Python 环境 |
 
 ---
-
-## 许可证
-
-MIT License — Copyright (c) 2026 the spire-coop authors。详见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)。

@@ -92,13 +92,11 @@ internal static class SimHelp
     }
 
     /// <summary>
-    /// First-launch greeting, persisted across sessions. The armed-autopilot
-    /// warning still appears each launch; F1 remains available for help.
+    /// First-launch greeting, persisted across sessions; F1 remains available for help.
     /// </summary>
     public static void ShowBootHint()
     {
-        bool armed = SimRuntime.Mode == SimMode.Autopilot;
-        if (_bootHintShown || (!armed && SpireMentorModConfig.StartupTipShown))
+        if (_bootHintShown || SpireMentorModConfig.StartupTipShown)
         {
             return;
         }
@@ -109,33 +107,23 @@ internal static class SimHelp
                 return;
             }
             var label = _hint!.GetNode<RichTextLabel>("HintText");
-            label.Text = armed
-                // Never let the AI take a run without saying so. This is the
-                // stale-config safety net: installs made before 0.2.1 have
-                // auto_start=true sitting in %LOCALAPPDATA%\SpireMentor.
-                ? L10n.T("[color=#ff9d5c][b]Spire Mentor: AUTOPILOT IS ARMED[/b] — the AI will play by itself as soon as the advisor connects. Press [b]F8[/b] to take the controls back, or set [i]auto_start[/i] to false in SpireMentor.conf. [b]F1[/b] for help.[/color]")
-                : SimRuntime.CoachStyleActive
-                    ? L10n.F("[color=#9aa3b8]Spire Mentor {0} loaded — [b]Coach[/b]: nothing shows before you act, [b]F5[/b] peeks at the AI's next pick, and a note afterwards says where you differed. [b]F8[/b] turns the AI off, the [b]Spire Mentor[/b] badge (top right) switches Hints / Coach, [b]F1[/b] for help.[/color]", MainFile.ModVersion)
+            label.Text = SimRuntime.CoachStyleActive
+                ? L10n.F("[color=#9aa3b8]Spire Mentor {0} loaded — [b]Coach[/b]: nothing shows before you act, [b]F5[/b] peeks at the AI's next pick, and a note afterwards says where you differed. [b]F8[/b] turns the AI off, the [b]Spire Mentor[/b] badge (top right) switches Hints / Coach, [b]F1[/b] for help.[/color]", MainFile.ModVersion)
                 : SimRuntime.Mode == SimMode.Advisor
                     ? L10n.F("[color=#9aa3b8]Spire Mentor {0} loaded — [b]Hints[/b]: the AI rates your options while you decide. [b]F8[/b] turns the AI off, the [b]Spire Mentor[/b] badge (top right) switches Hints / Coach, [b]F1[/b] for help.[/color]", MainFile.ModVersion)
                     : L10n.F("[color=#9aa3b8]Spire Mentor {0} loaded — click the [b]Spire Mentor[/b] badge in the top right and pick Coach or Hints to turn the AI coach on, or press [b]F1[/b] for help.[/color]", MainFile.ModVersion);
             Reposition();
             _hint.Visible = true;
-            Logger.Log($"[SimHelp] Boot hint shown (armed={armed}) at {_hint.Position} " +
+            Logger.Log($"[SimHelp] Boot hint shown at {_hint.Position} " +
                        $"size {_hint.Size} label {label.Size} " +
                        $"viewport {((SceneTree)Engine.GetMainLoop()).Root.GetVisibleRect().Size}");
 
-            // Armed autopilot is a warning, not a greeting: leave it up long
-            // enough to read twice.
             var timer = _hint.GetNode<Godot.Timer>("HintTimer");
-            timer.WaitTime = armed ? 40.0 : 20.0;
+            timer.WaitTime = 20.0;
             timer.Start();
             _bootHintShown = true;
-            if (!armed)
-            {
-                SpireMentorModConfig.StartupTipShown = true;
-                SpireMentorModConfig.SaveSoon();
-            }
+            SpireMentorModConfig.StartupTipShown = true;
+            SpireMentorModConfig.SaveSoon();
         });
     }
 
@@ -146,10 +134,7 @@ internal static class SimHelp
             SimMode.Off => L10n.T("[color=#9aa3b8]Off[/color] — the mod is doing nothing; the game is vanilla"),
             SimMode.Advisor when SimRuntime.Style == AdviceStyle.Coach =>
                 L10n.T("[color=#7fd4e8]Coach[/color] — you play; nothing shows before you act (F5 peeks), and afterwards a note says where your turn or choice differed from the AI's"),
-            SimMode.Advisor => L10n.T("[color=#7fd4e8]Hints[/color] — you play, the AI rates your options while you decide"),
-            _ => SimRuntime.AutopilotEngaged
-                ? L10n.T("[color=#ff9d5c]Autopilot[/color] — the AI is playing this run")
-                : L10n.T("[color=#ff9d5c]Autopilot (armed, idle)[/color] — the AI plays as soon as it connects"),
+            _ => L10n.T("[color=#7fd4e8]Hints[/color] — you play, the AI rates your options while you decide"),
         };
 
         var sb = new StringBuilder(1200);
@@ -157,7 +142,7 @@ internal static class SimHelp
         sb.Append(L10n.F("Mode: {0}", mode)).Append("\n\n");
 
         sb.Append(L10n.T("[b]Keys[/b]\n"));
-        Row(sb, "F8", L10n.T("turn the AI on / off (from Autopilot: take the controls back); the badge's Mode switch picks Coach or Hints"));
+        Row(sb, "F8", L10n.T("turn the AI on / off; the badge's Mode switch picks Coach or Hints"));
         Row(sb, "F5", L10n.T("Coach: peek at the AI's pick for just the next decision (also Peek in the badge's popover)"));
         Row(sb, "F6", L10n.T("let the AI take just this one decision"));
         Row(sb, "Shift+F6", L10n.T("co-op: a waiting AI partner plays its turn now"));
@@ -169,12 +154,11 @@ internal static class SimHelp
         Row(sb, "F9 / F10", L10n.F("game speed down / up, 1x-8x  (now {0})", SpeedSteps.Label(SimSpeed.Desired)));
         Row(sb, "Ctrl+Z", L10n.T("undo to the start of this combat turn"));
         Row(sb, "Ctrl+Shift+Z", L10n.T("rewind to the start of this room"));
-        Row(sb, "Ctrl+Shift+C", L10n.T("copy this position — paste it into the workbench to explore it"));
         Row(sb, "Ctrl+Shift+B", L10n.T("report a bug — sends this position and the logs, with your note"));
         Row(sb, "F1", L10n.T("this panel"));
 
         sb.Append(L10n.T("\n[b]The Spire Mentor badge[/b]\n"));
-        sb.Append(L10n.T("[color=#c8ccd4]The badge in the top right, under the game's map / deck / settings buttons, shows the mode by its colour and word — grey Off, cyan Coach, green Hints, amber while the AI plays — and what the advisor is doing (thinking, starting, offline, building the engine). Click it for everything the keys do, with the mouse; click it again, click anywhere else or press Esc to close it. Drag its [b]⠿[/b] grip to move it; double-click the grip to put it back.\n[b]Mode[/b]: Off · Coach · Hints · AI plays (the AI plays this run until you stop it, as F7 does). [b]This decision[/b]: Peek, Let AI pick. [b]Autoplay[/b]: Autobattle, AI plays until stopped. [b]Speed[/b]. [b]More[/b]: [b]Rewind ▾[/b] (turn / room / one room back), [b]Panels ▾[/b] (hide all, log, HUD, help, Settings — that one works mid-run — and Report a bug) and [b]Workbench ▾[/b], whose [b]Open workbench[/b] opens the browser view (logs, search tree, run tree) and [b]Copy state[/b] puts this exact position on the clipboard — paste it into the workbench's [b]Import state[/b] to replay it, try other lines, or sweep it in SimLab.\nWhile the AI plays, an amber frame runs round the screen and a [b]Stop[/b] button sits next to the badge; in a co-op fight with AI partners, so does [b]Partner go[/b].[/color]\n"));
+        sb.Append(L10n.T("[color=#c8ccd4]The badge in the top right, under the game's map / deck / settings buttons, shows the mode by its colour and word — grey Off, cyan Coach, green Hints, amber while the AI plays — and what the advisor is doing (thinking, starting, offline, building the engine). Click it for everything the keys do, with the mouse; click it again, click anywhere else or press Esc to close it. Drag its [b]⠿[/b] grip to move it; double-click the grip to put it back.\n[b]Mode[/b]: Off · Coach · Hints · AI plays (the AI plays this run until you stop it, as F7 does). [b]This decision[/b]: Peek, Let AI pick. [b]Autoplay[/b]: Autobattle, AI plays until stopped. [b]Speed[/b]. [b]More[/b]: [b]Rewind ▾[/b] (turn / room / one room back), [b]Panels ▾[/b] (hide all, log, HUD, help, Settings — that one works mid-run — and Report a bug).\nWhile the AI plays, an amber frame runs round the screen and a [b]Stop[/b] button sits next to the badge; in a co-op fight with AI partners, so does [b]Partner go[/b].[/color]\n"));
 
         sb.Append(L10n.T("\n[b]Rewind[/b]\n"));
         sb.Append(L10n.T("[color=#c8ccd4][b]⟲ Turn[/b] (More › Rewind ▾) replays this combat to the start of the turn; [b]⟲ Room[/b] / [b]⟲⟲ Back[/b] jump to room-entry saves (same seed, exact state — a different line afterwards diverges legitimately). The workbench's game tree can rewind to any earlier room — or any recorded combat turn, replaying that fight's tape — and shows where lines forked.[/color]\n"));

@@ -17,6 +17,7 @@
 // (UpdateVisibility).
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -37,6 +38,12 @@ internal static class SimAiPartnerLobby
     private const string RemoveName = "SpireMentorRemoveAiPartner";
     private const string AddText = "Add AI partner";
     private const string RemoveText = "Remove AI partner";
+
+    /// <summary>The lobby's player count. Read by reflection: the element
+    /// type is LobbyPlayer in v0.107.1 and StartRunLobbyPlayer in v0.111.0,
+    /// so the property's signature differs between the builds.</summary>
+    internal static int LobbyPlayerCount(StartRunLobby lobby) =>
+        lobby.GetType().GetProperty("Players")?.GetValue(lobby) is ICollection players ? players.Count : 0;
     private const string PickerName = "SpireMentorAiPartnerPicker";
 
     private static readonly FieldInfo? LobbyField = AccessTools.Field(typeof(NRemoteLobbyPlayerContainer), "_lobby");
@@ -160,7 +167,7 @@ internal static class SimAiPartnerLobby
         }
         SimAiPartnerSession? session = SimAiPartnerSession.Active is { } s && host != null && ReferenceEquals(s.Service, host) ? s : null;
         int partners = session?.Partners.Count ?? 0;
-        int players = lobby != null ? SimCoopDummy.LobbyPlayerCount(lobby) : 0;
+        int players = lobby != null ? LobbyPlayerCount(lobby) : 0;
         addTile.Visible = host != null && players < SimAiPartnerSession.MaxPlayers && partners < SimAiPartner.NetIds.Length
                           && !lobby!.IsAboutToBeginGame();
         removeTile.Visible = host != null && partners > 0 && !lobby!.IsAboutToBeginGame();
