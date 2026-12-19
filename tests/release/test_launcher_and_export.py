@@ -73,8 +73,12 @@ def test_release(tmp_path):
         check=True,
         env=dict(os.environ, PYTHON=sys.executable),
     )
-    with zipfile.ZipFile(out / "SpireCoop-v0.1.0.zip") as package:
+    with zipfile.ZipFile(out / "SpireCoop-v0.1.1.zip") as package:
         assert not any(p.endswith(".pt") for p in package.namelist())
+    with zipfile.ZipFile(out / "SpireCoop-Launcher.zip") as lpkg:
+        names = set(lpkg.namelist())
+        assert "SpireCoop-Launcher/src/spire/proto.py" in names
+        assert "SpireCoop-Launcher/src/spire_coop/mod_bridge/pck_localization.py" in names
     assert (
         json.loads((out / "manifest.json").read_text())["sha256"]
         == hashlib.sha256((out / launcher.MODEL).read_bytes()).hexdigest()

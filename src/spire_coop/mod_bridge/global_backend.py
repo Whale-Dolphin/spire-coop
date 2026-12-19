@@ -18,6 +18,8 @@ License note: checkpoints are loaded only from user-local paths outside this rep
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import struct
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -73,7 +75,44 @@ def _set_acting_seat(spob: bytes, seat: int) -> bytes:
     return bytes(buf)
 
 
-def _check_global_checkpoint(state: Any, live_vocab_hash: int, *, allow_compat_vocab: bool) -> dict[str, Any]:
+def compute_vocab_content_hash(vocab_obj: Mapping[str, Any]) -> int:
+    """Platform-independent canonical hash of `vocab.json` ignoring `sts2_sha256`."""
+    normalized = dict(vocab_obj)
+    normalized["sts2_sha256"] = ""
+    raw = json.dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return int.from_bytes(hashlib.sha256(raw).digest()[:4], "little", signed=True)
+
+
+def _verify_vocab_registry_compat(registry: Mapping[str, Any], live_vocab: Any) -> tuple[bool, str]:
+    """Verify live vocab is an exact or append-only superset of the checkpoint's `vocab_registry`."""
+    if live_vocab is None or not hasattr(live_vocab, "categories"):
+        return True, "no_live_vocab_obj"
+    for cat_name, ck_entries in registry.items():
+        if cat_name not in live_vocab.categories:
+            return False, f"missing category '{cat_name}' in live vocab"
+        live_entries = live_vocab.categories[cat_name].entries
+        ck_list = list(ck_entries)
+        if len(live_entries) < len(ck_list):
+            return False, f"category '{cat_name}' shrank ({len(live_entries)} < {len(ck_list)})"
+        for idx, name in enumerate(ck_list):
+            if live_entries[idx] != name:
+                return (
+                    False,
+                    f"category '{cat_name}' ID mismatch at index {idx}: "
+                    f"ckpt={name!r} != live={live_entries[idx]!r}",
+                )
+        if len(live_entries) > live_vocab.embedding_rows(cat_name):
+            return False, f"category '{cat_name}' exceeds embedding slack"
+    return True, "ok"
+
+
+def _check_global_checkpoint(
+    state: Any,
+    live_vocab_hash: int,
+    *,
+    allow_compat_vocab: bool,
+    live_vocab: Any = None,
+) -> dict[str, Any]:
     if not isinstance(state, Mapping) or state.get("format") != GLOBAL_B2_FORMAT:
         raise ValueError(f"expected a {GLOBAL_B2_FORMAT!r} checkpoint")
     sd = state.get("state_dict")
@@ -81,18 +120,34 @@ def _check_global_checkpoint(state: Any, live_vocab_hash: int, *, allow_compat_v
         raise ValueError("checkpoint missing state_dict")
     ck_hash = state.get("vocab_hash")
     if ck_hash is not None and int(ck_hash) != int(live_vocab_hash):
+        # Cross-platform match: identical vocab content, differing only in platform `sts2_sha256`
+        # (e.g. Windows v0.115.0 vs macOS v0.115.0) is accepted automatically.
+        ck_content_hash = state.get("vocab_content_hash")
+        live_raw = getattr(live_vocab, "raw", None)
+        content_matches = (
+            ck_content_hash is not None
+            and isinstance(live_raw, Mapping)
+            and int(ck_content_hash) == compute_vocab_content_hash(live_raw)
+        )
         registry = state.get("vocab_registry")
-        if not allow_compat_vocab:
-            raise ValueError(
-                f"Checkpoint vocab_hash {ck_hash} != live vocab.hash {live_vocab_hash} "
-                "(pass --allow-compat-vocab to run across an append-only vocab update)"
-            )
-        if not isinstance(registry, Mapping):
-            raise ValueError(
-                f"Checkpoint vocab_hash {ck_hash} != live vocab.hash {live_vocab_hash} and the "
-                f"{GLOBAL_B2_FORMAT} checkpoint has no vocab_registry to verify append-only growth; "
-                "use the vocab directory the checkpoint was trained with"
-            )
+        if not content_matches:
+            if not allow_compat_vocab:
+                raise ValueError(
+                    f"Checkpoint vocab_hash {ck_hash} != live vocab.hash {live_vocab_hash} "
+                    "(pass --allow-compat-vocab to run across an append-only vocab update)"
+                )
+            if not isinstance(registry, Mapping):
+                raise ValueError(
+                    f"Checkpoint vocab_hash {ck_hash} != live vocab.hash {live_vocab_hash} and the "
+                    f"{GLOBAL_B2_FORMAT} checkpoint has no vocab_registry to verify append-only growth; "
+                    "use the vocab directory the checkpoint was trained with"
+                )
+            ok, reason = _verify_vocab_registry_compat(registry, live_vocab)
+            if not ok:
+                raise ValueError(
+                    f"Live vocab is incompatible with checkpoint vocab_registry ({reason}); "
+                    "delete stale vocab.json and let SpireCoop re-export with vocab_seed.json"
+                )
     has_tf_keys = any(str(k).startswith(TEAM_FEATURES_PREFIX) for k in sd)
     flag = state.get("team_features")
     if flag is False and has_tf_keys:
@@ -176,12 +231,20 @@ class GlobalB2PolicyBackend:
             raise FileNotFoundError(f"Checkpoint not found: {ckpt}")
         if not (vdir / "vocab.json").is_file():
             raise FileNotFoundError(f"vocab.json not found in {vdir}")
+        # Ensure CleanGeneralMech loads fair-localization-eng.json from vocab_dir when present.
+        loc_file = vdir / "fair-localization-eng.json"
+        if loc_file.is_file() and not os.environ.get("SPIREHOST_LOCALIZATION"):
+            os.environ["SPIREHOST_LOCALIZATION"] = str(loc_file)
+        if loc_file.is_file() and not os.environ.get("SPIREHOST_GAME_DIR"):
+            os.environ["SPIREHOST_GAME_DIR"] = str(vdir)
         apply_torch_runtime(device)
 
         vocab = Vocab.load(vdir / "vocab.json")
         catalog = Catalog.load(vdir / "catalog.json", vocab)
         raw_state = state if state is not None else torch.load(ckpt, map_location="cpu", weights_only=True)
-        st = _check_global_checkpoint(raw_state, int(vocab.hash), allow_compat_vocab=allow_compat_vocab)
+        st = _check_global_checkpoint(
+            raw_state, int(vocab.hash), allow_compat_vocab=allow_compat_vocab, live_vocab=vocab
+        )
 
         # Prefer embedded architecture configs. Legacy exports can use an optional
         # Solo B2 checkpoint or the B2 defaults

@@ -8,7 +8,7 @@
 
 - **统一单人基座（`SpireToE2EStudent`，70.6M 参数）**：原生 SpireHost 编码前端 + 6 层 SwiGLU Transformer 主干，单模型覆盖全部 6 个角色（铁甲战士、静默猎手、故障机器人、摄政者、死灵编织者、愚者）。
 - **多人合作模型（`Global B2` 与 `M1/M2`）**：同时支持单帧全队联合决策的 **Global B2（`team_global_b2/1`）**（原生战斗等待协同）与自我视角 **M1/M2（`mp_spire_student/1`）**。
-- **单人 + 多人统一游戏内 Mod（`mod/SpireCoop/`，v0.1.0）**：完整支持单人教练/提示/代打与 2–4 人联机 AI 队友、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图）以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行 Python 推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板）。
+- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.1）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图）、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行 Python 推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板；纯单人 `:9002` 保持兼容原版 Spire Mentor）。
 - **本机回环推理服务（`spire-coop-mod-server`）**：自动识别权重格式（`127.0.0.1:19042`），支持 `--device auto`（Windows/Linux NVIDIA 显卡自动 CUDA `bf16`/`fp16`，Mac/无 GPU 自动回退 `fp32` CPU）与**人类优先协作**（地图/共享事件等真人先投票并跟随、宝箱避免抢队友已选遗物）。
 
 > **免责声明**：《杀戮尖塔2》（*Slay the Spire 2*）版权归 Mega Crit Games 所有。本项目为独立研究与工程实现，**与游戏开发商无任何关联，亦未获得其背书**。本仓库**不包含任何游戏资产、游戏二进制/DLL、`catalog.json` 或任何训练权重**。
@@ -17,18 +17,24 @@
 
 ---
 
-## 下载与安装指南
+## 下载与安装指南（免上游 SpireNet、免 .NET 9 SDK）
 
-1. 所有玩家在 Steam 创意工坊订阅 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 和 SpireCoop（上架后可用）。仅接收建议的好友无需安装 Python 或权重。
-2. 房主或单机玩家从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) 获取 SpireCoop-Launcher.zip 和 SHA256SUMS，核对并解压。按下方环境搭建说明安装 SpireNet，用正版游戏生成本地词表和目录文件。
-3. 在启动器目录运行下列命令。启动器按 manifest.json 下载并校验 global-b2-bf16.pt。也可从同一发布页手动下载并核对权重，在第二条命令后加 `--offline --checkpoint global-b2-bf16.pt`。Mod 本身不启动外部进程。
+1. **安装 Mod（所有玩家）**：在 Steam 创意工坊订阅前置 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127)（`>= 3.4.7`）和 **SpireCoop**（或从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) 下载 `SpireCoop-v0.1.1.zip` 解压到 `<游戏目录>/mods/SpireCoop/`）。**仅接收房主建议的联机好友到此即可直接游玩，无需安装 Python 或权重。**
+2. **启动一次游戏到主菜单（房主 / 本地 AI）**：`SpireCoop.dll` 会自动从你的正版《杀戮尖塔2》导出匹配当前版本（含 `v0.115.0` 及后续补丁）的 `vocab.json` 与 `catalog.json` 到 `%LOCALAPPDATA%\SpireCoop\vocab`（macOS 为 `~/Library/Application Support/SpireCoop/vocab`），**无需克隆 `YuuLuo/spirenet` 或安装 `.NET 9 SDK`**。
+3. **启动本地 AI 推理服务（房主 / 1 人带 AI 队友）**：从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) 下载并解压 `SpireCoop-Launcher.zip`（已内置纯 Python `spire` 推理运行时），在目录内运行：
 
-```sh
+```powershell
+# Windows NVIDIA 显卡（RTX 50 系列 Blackwell / RTX 30/40 系列）先装 CUDA 版 PyTorch：
+python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+
+# 安装并启动（自动下载校验 global-b2-bf16.pt、自动从游戏 .pck 提取英文词条、自动监听 127.0.0.1:19042）：
 python -m pip install .
-python spirecoop_launcher.py --vocab-dir /path/to/spirenet/host/vocab
+python spirecoop_launcher.py
 ```
 
-[Global B2](docs/MODEL_CARD.md)
+- 无 NVIDIA 显卡 / macOS 直接运行最后两条命令即可（自动回退 CPU `fp32` ~22ms/步）。
+- 若游戏装在非默认路径，可追加 `--game-dir "<Slay the Spire 2 安装目录>"`；离线使用可手动下载权重并追加 `--offline --checkpoint global-b2-bf16.pt`。Mod 本身从不启动外部进程。
+- 详细 Windows 排查手册见 [`docs/MOD_INSTALL_WINDOWS_ZH.md`](docs/MOD_INSTALL_WINDOWS_ZH.md)，模型卡见 [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md)。
 
 ## 最新实验结果（进阶 10 / 真实 C# SpireHost）
 

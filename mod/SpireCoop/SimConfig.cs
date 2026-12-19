@@ -193,7 +193,7 @@ public sealed class SimConfig
             catch (Exception ex)
             {
                 GD.PrintErr(
-                    $"[SpireMentor] %LOCALAPPDATA%\\SpireMentor is unusable ({ex.Message}); " +
+                    $"[SpireCoop] %LOCALAPPDATA%\\SpireCoop is unusable ({ex.Message}); " +
                     $"only a {ConfigFileName} next to the DLL can be read.");
             }
             // Mod-dir conf wins when present (back-compat: this dev machine and
@@ -223,8 +223,15 @@ public sealed class SimConfig
                 if (appDataPath != null)
                 {
                     TryWriteDefaultConfig(modDir, appDataPath);
+                    if (File.Exists(appDataPath))
+                    {
+                        configPath = appDataPath;
+                    }
                 }
-                return new SimConfig();
+                if (configPath == null)
+                {
+                    return new SimConfig();
+                }
             }
             GD.Print($"[SpireMentor] Loading config from {configPath}");
 

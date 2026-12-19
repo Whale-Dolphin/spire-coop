@@ -19,7 +19,7 @@ namespace SpireHost.Boot
 {
     internal static class GameAssemblies
     {
-        public const string PinnedVersion = "v0.114.0";
+        public const string PinnedVersion = "v0.115.0";
     }
 }
 

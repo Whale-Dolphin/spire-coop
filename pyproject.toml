@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spire-coop"
-version = "0.1.0"
+version = "0.1.1"
 description = "Multiplayer Cooperative AI for Slay the Spire 2 (with Solo Base)"
 readme = "README.md"
 license = "MIT"
@@ -23,10 +23,9 @@ dev = [
   "ruff>=0.6",
   "pre-commit>=3.7",
 ]
-# SpireNet (`spire.*`) is an external dependency (MIT, YuuLuo).
-# Clone https://github.com/YuuLuo/spirenet (tested commit: 192d5c6), build
-# SpireHost with your own legal copy of Slay the Spire 2, and install editable:
-#   pip install -e /path/to/spirenet/py
+# Minimal pure-Python `spire.*` inference/tokenizer runtime is vendored under `src/spire/`
+# (MIT, Copyright (c) 2026 YuuLuo, derived from https://github.com/YuuLuo/spirenet), so players
+# can install and run `SpireCoop-Launcher` without cloning upstream SpireNet or installing .NET 9 SDK.
 
 [project.scripts]
 spire-coop-export-global-weights = "spire_coop.models.export_global_weights:main"

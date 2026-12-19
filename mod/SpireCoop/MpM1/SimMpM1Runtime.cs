@@ -60,6 +60,7 @@ internal static class SimMpM1Runtime
 
     private static int _connecting;
     private static DateTime _lastConnectAttemptUtc = DateTime.MinValue;
+    private static DateTime _lastVocabRetryUtc = DateTime.MinValue;
     private static string? _lastLoggedConnectError;
 
     public static bool Enabled => SimConfig.Instance.MpM1Enabled;
@@ -130,7 +131,24 @@ internal static class SimMpM1Runtime
 
     public static void TickMainThread()
     {
-        if (!_installed || !Enabled || !SimMp.IsMultiplayer || _controller == null)
+        if (!_installed || !Enabled || _controller == null)
+        {
+            return;
+        }
+
+        // Auto-export vocab.json + catalog.json on main menu as soon as ModelDb is ready,
+        // so Windows/macOS players never need .NET 9 SDK or upstream SpireHost.
+        if (_encoder == null && (DateTime.UtcNow - _lastVocabRetryUtc) >= ReconnectInterval)
+        {
+            _lastVocabRetryUtc = DateTime.UtcNow;
+            TryLoadEncoder();
+            if (_encoder != null)
+            {
+                TriggerReconnectIfNeeded(force: true);
+            }
+        }
+
+        if (!SimMp.IsMultiplayer)
         {
             return;
         }
@@ -227,27 +245,27 @@ internal static class SimMpM1Runtime
         {
             return _settings.VocabDir;
         }
-        string[] candidates =
+        string appDataVocab = Path.Combine(SimAdvisorPaths.AppDataDir(), "vocab");
+        string modVocab = Path.Combine(_modDir, "vocab");
+        if (Directory.Exists(appDataVocab) && File.Exists(Path.Combine(appDataVocab, "vocab.json")))
         {
-            Path.Combine(_modDir, "vocab"),
-            Path.Combine(SimAdvisorPaths.AppDataDir(), "vocab"),
-        };
-        foreach (string dir in candidates)
-        {
-            if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, "vocab.json")))
-            {
-                return dir;
-            }
+            return appDataVocab;
         }
-        return candidates[0];
+        if (Directory.Exists(modVocab) && File.Exists(Path.Combine(modVocab, "vocab.json")))
+        {
+            return modVocab;
+        }
+        return appDataVocab;
     }
 
     private static void TryLoadEncoder()
     {
         string vocabDir = ResolveVocabDir();
+        ClientVocabExporter.EnsureExported(vocabDir, out string? exportNote);
         if (!Directory.Exists(vocabDir) || !File.Exists(Path.Combine(vocabDir, "vocab.json")))
         {
-            LoadError = $"M1 vocab.json missing (set mp_m1_vocab_dir in SpireMentor.conf; checked '{vocabDir}')";
+            LoadError = exportNote
+                ?? $"M1 vocab.json missing (set mp_m1_vocab_dir in SpireCoop.conf; checked '{vocabDir}')";
             ModLog.Warn(LoadError);
             return;
         }

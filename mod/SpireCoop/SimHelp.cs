@@ -173,7 +173,7 @@ internal static class SimHelp
         sb.Append(L10n.T("[color=#c8ccd4]Main menu → Options → Mod Configuration → SpireMentor, or the badge's [b]More › Panels ▾ › Settings[/b] — that one works mid-run too.[/color]\n"));
 
         sb.Append(L10n.T("\n[b]Files[/b]\n"));
-        sb.Append(L10n.T("[color=#c8ccd4]Config:  %LOCALAPPDATA%\\SpireMentor\\SpireMentor.conf\nLogs:    %LOCALAPPDATA%\\SpireMentor\\advisor_stdout.log[/color]\n"));
+        sb.Append(L10n.T("[color=#c8ccd4]Config:  %LOCALAPPDATA%\\SpireCoop\\SpireCoop.conf\nVocab:   %LOCALAPPDATA%\\SpireCoop\\vocab[/color]\n"));
 
         sb.Append(L10n.T("\n[color=#5b6070]F1 closes this.[/color]"));
         return sb.ToString();

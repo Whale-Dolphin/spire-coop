@@ -29,7 +29,7 @@ public static class MainFile
 {
     public const string ModId = "SpireCoop";
     // Keep in sync with SpireCoop.json "version".
-    public const string ModVersion = "0.1.0";
+    public const string ModVersion = "0.1.1";
 
     private static Harmony? _patcher;
 

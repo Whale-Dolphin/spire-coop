@@ -312,7 +312,7 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     /// <summary>The mod never starts a program itself (Workshop rules): the
     /// player runs the launcher, which hosts both advisors on loopback.</summary>
     internal const string LauncherNote =
-        "The mod does not start any program. Start the SpireCoop Launcher yourself: it runs the\nsolo advisor (127.0.0.1:9002) and the multiplayer AI server (127.0.0.1:19042);\nthe mod connects to them on this computer only.";
+        "The mod does not start any program. Start the SpireCoop Launcher yourself: it runs the\nmultiplayer AI server (127.0.0.1:19042, for co-op and 1P+AI rooms);\nthe mod connects to it on this computer only (pure solo :9002 stays compatible with Spire Mentor).";
 
     public override void SetupConfigUI(Control optionContainer)
     {

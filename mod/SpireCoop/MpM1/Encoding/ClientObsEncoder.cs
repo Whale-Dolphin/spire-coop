@@ -195,13 +195,14 @@ internal sealed class ClientObsEncoder
     // Per-platform sts2.dll builds of ONE game release. Each pair was checked to
     // differ only in PE header/MVID/generated-regex names, with 0 diff in field and
     // method signatures and IL bytes, so a vocab exported from one encodes the other.
-    // v0.115.0 (5b7e59a8): macOS x86_64 vs macOS arm64 (the native build on Apple Silicon).
+    // v0.115.0 (5b7e59a8): macOS x86_64, macOS arm64, and Windows x86_64 builds.
     private static readonly string[][] EquivalentSts2Builds =
     {
         new[]
         {
-            "a3154283e1b89cdd0444fd04e208a99f3c9b57244105a71b4d7a4a39a6bfb7e2",
-            "370a9fc5e3067839d4007b17d976cdb27a4f6ae9f9aa6714471c1ca5db77f76d",
+            "a3154283e1b89cdd0444fd04e208a99f3c9b57244105a71b4d7a4a39a6bfb7e2", // v0.115.0 macOS x86_64
+            "370a9fc5e3067839d4007b17d976cdb27a4f6ae9f9aa6714471c1ca5db77f76d", // v0.115.0 macOS arm64
+            "395dc11003ea6abed934d9ce13cec62c151715b30399a0d7805978a4e3bdbbf0", // v0.115.0 Windows x86_64
         },
     };
 
