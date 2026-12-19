@@ -351,6 +351,18 @@ internal sealed class PartnerBrainController
             }
 
             bool isNested = decision.Nested;
+            if (!inCombat && !isNested)
+            {
+                // Mirror SpireHost RunDriver.AutoGold: auto-claim GoldReward before querying the
+                // neural policy (which never sees GoldReward during training).
+                int autoGoldIdx = ClientDecisionBuilder.FindAutoGoldActionIndex(decision);
+                if (autoGoldIdx >= 0)
+                {
+                    LegalAction autoGold = decision.Actions[autoGoldIdx];
+                    _dispatcher.DispatchLegalAction(peer, run, seatPlayer, decision, autoGold, _stateProvider, _choiceResolver);
+                    continue;
+                }
+            }
             if (!inCombat && !isNested && ShouldHoldForHumanVotes(seat, peer, run, decision))
             {
                 Board.OnHeld(seat, MpM1AdviceMapper.SeatName(run, seat), PartnerHold.HumanVotes, NowSeconds());

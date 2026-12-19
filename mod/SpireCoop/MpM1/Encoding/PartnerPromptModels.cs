@@ -264,4 +264,5 @@ public interface IPartnerDecisionState
     bool HasVotedTreasure(int seat, out int voteIndex);
     bool IsPotionPendingDiscard(PotionModel potion);
     bool TryGetOpenedCardReward(ulong playerNetId, out CardReward? reward);
+    bool IsRewardDeclined(int seat, Reward reward) => false;
 }

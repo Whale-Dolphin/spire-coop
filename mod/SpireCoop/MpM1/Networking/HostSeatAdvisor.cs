@@ -211,6 +211,23 @@ internal sealed class HostSeatAdvisor
                 inCombat ? AdviceScreenKind.Combat : AdviceScreenKind.None, unsupported: !inCombat, commOn: false);
             return false;
         }
+        int autoGoldIdx = ClientDecisionBuilder.FindAutoGoldActionIndex(decision);
+        if (autoGoldIdx >= 0)
+        {
+            string goldLabel = MpM1AdviceMapper.RowLabel(run, decision, autoGoldIdx, seat);
+            var goldOpts = new List<WireOptionEntry>
+            {
+                new WireOptionEntry
+                {
+                    Label = goldLabel,
+                    Action = "choose",
+                    ProbPermille = 1000,
+                    IsBest = true,
+                },
+            };
+            _sync.RecordSeatAdvice(seat, goldOpts, epoch, (AdviceScreenKind)(byte)decision.Kind, unsupported: false, commOn: false);
+            return false;
+        }
         byte[] raw = ClientDecisionBuilder.RunWithSeatContext(player, () => encoder.Encode(decision, SimMpM1Runtime.EpisodeId));
         byte[] spob = SeatPerspectiveFilter.FilterSpobActionsForSeat(raw, seat, out int[] kept);
         if (kept.Length == 0)

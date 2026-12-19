@@ -179,6 +179,30 @@ internal sealed class SimMpM1Advisor
             return;
         }
 
+        // Mirror SpireHost RunDriver.AutoGold: training always auto-claims GoldReward (unless a
+        // gold-modifying relic like Bowler Hat is also on the screen), so the neural policy has
+        // never seen GoldReward as an option. Claim gold deterministically before querying the model.
+        int autoGoldIdx = ClientDecisionBuilder.FindAutoGoldActionIndex(decision);
+        if (autoGoldIdx >= 0)
+        {
+            List<MpM1ActionDescriptor> goldDesc = MpM1AdviceMapper.DescribeSeatActions(
+                decision, new[] { autoGoldIdx }, run, localSeat, screen);
+            if (goldDesc.Count == 1 && goldDesc[0].ScreenIndex is int goldUiIdx)
+            {
+                string goldLabel = string.IsNullOrWhiteSpace(goldDesc[0].Label) ? "Gold" : goldDesc[0].Label;
+                var autoGoldAdvice = new SimAdvice
+                {
+                    Brain = "instinct",
+                    Note = goldLabel,
+                    Best = new SimBestAction { Action = "choose", Index = goldUiIdx, Label = goldLabel },
+                    Options = { new SimAdviceOption { Label = goldLabel, Action = "choose", Index = goldUiIdx, VisitShare = 1.0, IsBest = true } },
+                };
+                SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Connected);
+                onReady(advisorGeneration, screen, autoGoldAdvice);
+                return;
+            }
+        }
+
         byte[] rawSpob;
         try
         {

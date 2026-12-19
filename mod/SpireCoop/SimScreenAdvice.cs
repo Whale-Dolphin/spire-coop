@@ -2278,6 +2278,32 @@ internal static class SimScreenAdvice
     /// skip on that screen can be attributed back to it.</summary>
     private static object? _openedCardReward;
 
+    /// <summary>True when the player already opened and declined this card reward on the live UI.</summary>
+    internal static bool IsDeclinedCardReward(Reward reward) =>
+        SkippedCardRewards.Contains(reward) || ShownCardRewards.Contains(reward);
+
+    /// <summary>
+    /// Live index of <paramref name="target"/> inside <see cref="ClaimableRewards"/>, matching the exact
+    /// list <see cref="ChooseReward"/> clicks. Prevents stale <c>RewardsSet.Rewards</c> indices from
+    /// overshooting onto the Proceed button after another reward has already been claimed.
+    /// </summary>
+    internal static int? FindRewardButtonIndex(NRewardsScreen screen, Reward target)
+    {
+        if (!GodotObject.IsInstanceValid(screen))
+        {
+            return null;
+        }
+        List<NRewardButton> buttons = ClaimableRewards(screen);
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            if (ReferenceEquals(buttons[i].Reward, target))
+            {
+                return i;
+            }
+        }
+        return null;
+    }
+
     /// <summary>
     /// Reward buttons that can be claimed right now: live and enabled,
     /// potions only when the player can take them (free slot, no Sozu), and
