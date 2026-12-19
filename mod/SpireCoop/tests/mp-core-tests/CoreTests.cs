@@ -196,6 +196,7 @@ internal static class Program
             GameVersion = "v0.114.0",
             ResetFlags = 15131,
             ClientRole = "host",
+            ModVersion = "0.1.1",
         };
         byte[] raw = WireCodec.Encode(WireMessageType.Hello, hello);
         WireEnvelope env = WireCodec.DecodeFrame(raw);
@@ -204,6 +205,18 @@ internal static class Program
         Assert(env.BinaryPayload.Length == 0, "no binary payload");
         HelloMessage decoded = WireCodec.DeserializeJson<HelloMessage>(env);
         Assert(decoded.VocabHash == -42 && decoded.CatalogHash == 999 && decoded.ResetFlags == 15131, "hello fields");
+        Assert(decoded.ModVersion == "0.1.1", "mod_version round-trip");
+
+        var ack = new HelloAckMessage
+        {
+            Ok = true,
+            LauncherVersion = "0.1.2",
+            MinModVersion = "0.1.0",
+            GlobalActions = true,
+        };
+        WireEnvelope ackEnv = WireCodec.DecodeFrame(WireCodec.Encode(WireMessageType.HelloAck, ack));
+        HelloAckMessage ackDecoded = WireCodec.DeserializeJson<HelloAckMessage>(ackEnv);
+        Assert(ackDecoded.Ok && ackDecoded.LauncherVersion == "0.1.2" && ackDecoded.MinModVersion == "0.1.0", "hello_ack version fields");
     }
 
     private static void TestWireDecisionRequestWithSpob()

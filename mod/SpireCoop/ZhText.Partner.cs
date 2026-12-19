@@ -83,5 +83,10 @@ internal static partial class ZhText
         ("My view: show my own advice card only", "我的视角：只显示我自己的建议"),
         ("Click to switch: with AI teammates AI only → AI + me → everyone; all-human co-op my view → everyone (Shift+F4 in a run)", "点击切换：有 AI 队友时 只看 AI → AI + 我 → 全局；全真人联机时 我的视角 → 全局（对局中按 Shift+F4）"),
         ("co-op: advice view — with AI teammates: AI only → AI + me → everyone (teammates' moves and the team's best move); all-human: my view → everyone", "合作：建议视图——有 AI 队友时 只看 AI → AI + 我 → 全局（队友建议和全队最优）；全真人时 我的视角 → 全局"),
+
+        // Local AI Launcher guidance & version checks
+        ("Multiplayer AI is disabled (mp_m1_enabled=false).", "多人 AI 已在配置中禁用（mp_m1_enabled=false）。"),
+        ("SpireCoop Launcher version mismatch ({0}). Restart the Launcher to auto-update, or download the latest release: {1}", "SpireCoop 启动器版本不兼容（{0}）。请重启启动器自动更新，或前往下载最新版：{1}"),
+        ("Local AI Launcher not detected ({0}). Only the host needs it (co-op friends need nothing).\nDownload portable Launcher or run one-line setup: {1}\nClick \"Setup AI Launcher\" on the top-right bar to copy the setup command; the game connects automatically.", "未检测到本机 AI 启动器（{0}）。仅房主需要运行，联机好友无需安装。\n请下载免安装启动器或运行一键命令：{1}\n点击右上角「安装/启动 AI 服务」可复制一键安装命令；启动后游戏将自动连接。"),
     };
 }

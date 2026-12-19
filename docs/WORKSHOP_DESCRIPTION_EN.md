@@ -11,10 +11,11 @@
 [list]
 [*] [b]Unified Solo + Co-op Experience[/b]: Full solo Off / Coach (F5 peek) / Hints / Autoplay (F7), plus seamless multiplayer integration with the local loopback inference server (127.0.0.1:19042).
 [*] [b]2–4 Player AI Teammates[/b]: Host can add 1–3 AI teammates in the multiplayer lobby across all 6 characters, with Global B2 native combat WAIT coordination ("wait for teammate to play X").
-[*] [b]Unified Native Left-Column HUD & Views (Shift+F4)[/b]:
+[*] [b]Unified Native Left-Column HUD & Views (Shift+F4, Draggable)[/b]:
     — [b]AI only[/b]: One native card per AI teammate with live probability bars (including explicit WAIT target rows) and recent action history;
     — [b]AI + me[/b]: Your own advice card on top (respecting Coach/Hints) with AI teammate cards directly below on the same team-wide probability scale;
-    — [b]Global[/b]: One single unified card ranking the whole team's top next moves by joint probability.
+    — [b]Global[/b]: One single unified card ranking the whole team's top next moves by joint probability;
+    — [b]Draggable[/b]: Left-drag anywhere on the panel to reposition it; double-click or right-click to reset to default.
 [*] [b]Human-Lead Co-op Assist (Default ON)[/b]: AI teammates wait for human players to vote first on maps, shared events, and treasure chests, follow human map/event picks, and avoid claiming relics already picked by teammates.
 [*] [b]4-Player Steam P2P Live Advice Sync (Zero-Config for Friends)[/b]:
     — [b]Vanilla friends (no mods)[/b]: Can join host lobbies and play with AI teammates normally with zero crashes;
@@ -25,7 +26,10 @@
 [list]
 [*] [b]Required Workshop Dependency[/b]: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127]BaseLib[/url] by Alchyr (>= 3.4.7)
 [*] [b]Co-op Friends (view live probabilities)[/b]: Subscribe to BaseLib + SpireCoop only — ready out of the box.
-[*] [b]Host (run local inference server)[/b]: Follow the setup guide at [url=https://github.com/Whale-Dolphin/spire-coop]https://github.com/Whale-Dolphin/spire-coop[/url] for local server startup, automatic GPU acceleration (CUDA bf16/fp16 on Windows/Linux NVIDIA GPUs, fast CPU fp32 on macOS), and external weight setup.
+[*] [b]Host / 1P + AI Teammates (No Python Required — One-Line Setup & Auto-Updates)[/b]: Click the in-game "Setup AI Launcher" button to copy the command, or run one line in your terminal (auto-detects Steam, downloads the self-contained portable runtime & model weights, and auto-updates on launch):
+    — [b]Windows (PowerShell)[/b]: [code]irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex[/code]
+    — [b]macOS (Terminal)[/b]: [code]curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash[/code]
+    — Or download the portable double-click zip from [url=https://github.com/Whale-Dolphin/spire-coop/releases]GitHub Releases[/url] (Start-SpireCoop.bat on Windows / Start-SpireCoop.command on macOS).
 [/list]
 
 [h2]Open-Source Projects Used & Attribution[/h2]

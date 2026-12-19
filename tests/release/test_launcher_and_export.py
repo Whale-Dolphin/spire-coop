@@ -256,3 +256,150 @@ def test_clean_mech_prefers_english_localization_over_chinese_catalog(tmp_path, 
     assert torch.equal(mech_en.relic_mech[relic_id], mech_zh.relic_mech[relic_id])
     assert int(mech_en.relic_thresh[relic_id]) == int(mech_zh.relic_thresh[relic_id]) == 3
     _LOC_CACHE.clear()
+
+
+def test_app_layer_auto_update_and_sha_verification(tmp_path):
+    # Build a valid Layer 3 spirecoop-app.zip
+    app_zip = tmp_path / "spirecoop-app.zip"
+    with zipfile.ZipFile(app_zip, "w") as zf:
+        zf.writestr("spirecoop_launcher.py", "# v0.1.2 launcher\n")
+        zf.writestr("src/spire_coop/__init__.py", '__version__ = "0.1.2"\n')
+    app_sha = hashlib.sha256(app_zip.read_bytes()).hexdigest()
+
+    target_dir = tmp_path / "app"
+    target_dir.mkdir()
+    (target_dir / "spirecoop_launcher.py").write_text("# v0.1.1 launcher\n", encoding="utf-8")
+
+    local_manifest = {"app_version": "0.1.1", "app_sha256": "1" * 64}
+    remote_manifest = {
+        "app_version": "0.1.2",
+        "app_url": app_zip.as_uri(),
+        "app_sha256": app_sha,
+    }
+
+    # 1. Tampered SHA-256 must fail and leave existing app untouched
+    bad_manifest = dict(remote_manifest, app_sha256="f" * 64)
+    with pytest.raises(ValueError, match="SHA-256"):
+        launcher.update_app_layer(local_manifest, bad_manifest, target_dir)
+    assert (target_dir / "spirecoop_launcher.py").read_text(encoding="utf-8") == "# v0.1.1 launcher\n"
+
+    # 2. Valid SHA-256 performs atomic swap and writes manifest.json
+    new_entry = launcher.update_app_layer(local_manifest, remote_manifest, target_dir)
+    assert new_entry == target_dir / "spirecoop_launcher.py"
+    assert new_entry.read_text(encoding="utf-8") == "# v0.1.2 launcher\n"
+    assert (target_dir / "src/spire_coop/__init__.py").read_text(encoding="utf-8") == '__version__ = "0.1.2"\n'
+    saved = json.loads((target_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert saved["app_sha256"] == app_sha
+
+    # 3. Same SHA-256 on next run is a no-op
+    assert launcher.update_app_layer(saved, remote_manifest, target_dir) is None
+
+
+def test_prune_old_models(tmp_path):
+    import os
+
+    d_keep = "a" * 64
+    d_recent = "b" * 64
+    d_old = "c" * 64
+    f_keep = tmp_path / f"{d_keep}.pt"
+    f_recent = tmp_path / f"{d_recent}.pt"
+    f_old = tmp_path / f"{d_old}.pt"
+    f_other = tmp_path / "custom.pt"
+    for f in (f_keep, f_recent, f_old, f_other):
+        f.write_bytes(b"pt")
+    os.utime(f_old, (1000, 1000))
+    os.utime(f_recent, (2000, 2000))
+    os.utime(f_keep, (3000, 3000))
+
+    removed = launcher.prune_old_models(tmp_path, d_keep, keep_extra=1)
+    assert removed == [f_old]
+    assert f_keep.is_file() and f_recent.is_file() and f_other.is_file() and not f_old.exists()
+
+
+def test_mod_installer_workshop_precedence_updates_and_zipslip(tmp_path):
+    from spire_coop.mod_bridge import mod_installer as mi
+
+    # ZipSlip & symlink rejection
+    bad_zip = tmp_path / "bad.zip"
+    with zipfile.ZipFile(bad_zip, "w") as zf:
+        zf.writestr("../escape.txt", "nope")
+    with pytest.raises(ValueError, match="Unsafe archive"):
+        mi.safe_extract_zip(bad_zip, tmp_path / "extract_bad")
+
+    sym_zip = tmp_path / "sym.zip"
+    with zipfile.ZipFile(sym_zip, "w") as zf:
+        zi = zipfile.ZipInfo("link.txt")
+        zi.external_attr = (0o120777 << 16)
+        zf.writestr(zi, "/etc/passwd")
+    with pytest.raises(ValueError, match="symlink"):
+        mi.safe_extract_zip(sym_zip, tmp_path / "extract_sym")
+
+    # Fake Steam layout with game + workshop
+    steamapps = tmp_path / "steamapps"
+    game_dir = steamapps / "common" / "Slay the Spire 2"
+    game_dir.mkdir(parents=True)
+    (game_dir / "SlayTheSpire2.pck").write_bytes(b"GDPC")
+    ws_root = steamapps / "workshop" / "content" / "2868840"
+    (ws_root / mi.BASELIB_WORKSHOP_ID).mkdir(parents=True)
+
+    # Build a valid mod zip (v0.1.2)
+    mod_zip = tmp_path / "SpireCoop-v0.1.2.zip"
+    with zipfile.ZipFile(mod_zip, "w") as zf:
+        zf.writestr("SpireCoop.dll", "dll-v0.1.2")
+        zf.writestr("SpireCoop.json", json.dumps({"id": "SpireCoop", "version": "0.1.2"}))
+    manifest = {
+        "mod_version": "0.1.2",
+        "mod_url": mod_zip.as_uri(),
+        "mod_sha256": hashlib.sha256(mod_zip.read_bytes()).hexdigest(),
+    }
+
+    # 1. Not installed + auto_install=False -> skipped
+    logs: list[str] = []
+    assert (
+        mi.ensure_mod_installed_or_updated(
+            manifest, explicit_game_dir=game_dir, auto_install=False, log=logs.append
+        )
+        == "skipped_not_installed"
+    )
+
+    # 2. Not installed + auto_install=True -> installed locally
+    assert (
+        mi.ensure_mod_installed_or_updated(
+            manifest, explicit_game_dir=game_dir, auto_install=True, log=logs.append
+        )
+        == "installed"
+    )
+    local_mod = game_dir / "mods" / "SpireCoop"
+    assert (local_mod / "SpireCoop.dll").read_text(encoding="utf-8") == "dll-v0.1.2"
+
+    # 3. Already at v0.1.2 -> up_to_date
+    assert (
+        mi.ensure_mod_installed_or_updated(
+            manifest, explicit_game_dir=game_dir, auto_install=True, log=logs.append
+        )
+        == "up_to_date"
+    )
+
+    # 4. Downgrade local manifest to v0.1.1 -> auto-updated to v0.1.2
+    (local_mod / "SpireCoop.json").write_text(json.dumps({"id": "SpireCoop", "version": "0.1.1"}), encoding="utf-8")
+    (local_mod / "SpireCoop.dll").write_text("dll-v0.1.1", encoding="utf-8")
+    assert (
+        mi.ensure_mod_installed_or_updated(
+            manifest, explicit_game_dir=game_dir, auto_install=False, log=logs.append
+        )
+        == "updated"
+    )
+    assert (local_mod / "SpireCoop.dll").read_text(encoding="utf-8") == "dll-v0.1.2"
+
+    # 5. Steam Workshop subscription present -> always returns "workshop" & warns if local duplicate exists
+    ws_sc = ws_root / "9999999999"
+    ws_sc.mkdir(parents=True)
+    (ws_sc / "SpireCoop.json").write_text(json.dumps({"id": "SpireCoop", "version": "0.1.1"}), encoding="utf-8")
+    logs.clear()
+    assert (
+        mi.ensure_mod_installed_or_updated(
+            manifest, explicit_game_dir=game_dir, auto_install=True, log=logs.append
+        )
+        == "workshop"
+    )
+    assert any("Both Steam Workshop" in line for line in logs)

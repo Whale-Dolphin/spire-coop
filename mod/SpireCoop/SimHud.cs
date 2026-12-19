@@ -1544,6 +1544,12 @@ internal sealed class SimHud
                 RenderAdvicePanel(_latestAdvice);
             }
 
+            if (_hudPressed)
+            {
+                // Avoid destroying partner cards mid-drag.
+                return;
+            }
+
             ClearChildren(_globalRows);
             ClearChildren(_partnerColumn);
 
@@ -1576,7 +1582,9 @@ internal sealed class SimHud
                 {
                     foreach (PartnerBlockText block in model.Partners)
                     {
-                        _partnerColumn.AddChild(BuildPartnerCard(block));
+                        PanelContainer card = BuildPartnerCard(block);
+                        MakeDraggableCard(card);
+                        _partnerColumn.AddChild(card);
                     }
                 }
                 _partnerColumn.Visible = showPartnerCards;
@@ -1592,7 +1600,7 @@ internal sealed class SimHud
 
     private void RenderGlobalOutOfCombatSummaryCard(PartnerIntentViewText model)
     {
-        Label head = SmallLabel(L10n.T("AI teammates"), new Color(1f, 0.85f, 0.4f));
+        Label head = SmallLabel($"⠿ {L10n.T("AI teammates")}", new Color(1f, 0.85f, 0.4f));
         head.AddThemeFontSizeOverride("font_size", 14);
         head.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
         _globalRows!.AddChild(head);
@@ -1618,8 +1626,8 @@ internal sealed class SimHud
     private void RenderUnifiedGlobalCard(PartnerIntentViewText model)
     {
         string headText = model.TeamMovesStale
-            ? $"{L10n.T("Global best (team-wide %)")} {L10n.T("(stale)")}"
-            : L10n.T("Global best (team-wide %)");
+            ? $"⠿ {L10n.T("Global best (team-wide %)")} {L10n.T("(stale)")}"
+            : $"⠿ {L10n.T("Global best (team-wide %)")}";
         Label head = SmallLabel(headText, model.TeamMovesStale ? new Color(0.68f, 0.70f, 0.76f) : new Color(1f, 0.85f, 0.4f));
         head.AddThemeFontSizeOverride("font_size", 15);
         head.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
@@ -2686,9 +2694,11 @@ internal sealed class SimHud
             {
                 Name = "SpireMentorAdvicePanel",
                 CustomMinimumSize = new Vector2(PanelWidth, 0f),
-                MouseFilter = Control.MouseFilterEnum.Ignore,
+                MouseFilter = Control.MouseFilterEnum.Stop,
+                MouseDefaultCursorShape = Control.CursorShape.Move,
                 Visible = false,
             };
+            panel.Connect(Control.SignalName.GuiInput, Callable.From<InputEvent>(OnHudDragInput));
             panel.AddThemeStyleboxOverride("panel", PanelStyle());
             var rows = new VBoxContainer
             {
@@ -2704,9 +2714,11 @@ internal sealed class SimHud
             {
                 Name = "SpireMentorGlobalPanel",
                 CustomMinimumSize = new Vector2(PanelWidth, 0f),
-                MouseFilter = Control.MouseFilterEnum.Ignore,
+                MouseFilter = Control.MouseFilterEnum.Stop,
+                MouseDefaultCursorShape = Control.CursorShape.Move,
                 Visible = false,
             };
+            globalPanel.Connect(Control.SignalName.GuiInput, Callable.From<InputEvent>(OnHudDragInput));
             globalPanel.AddThemeStyleboxOverride("panel", PanelStyle());
             var globalRows = new VBoxContainer
             {
@@ -2786,6 +2798,98 @@ internal sealed class SimHud
     // Panel placement
     // ------------------------------------------------------------------
 
+    private static Vector2? _draggedHudPos;
+    private const float HudDragThreshold = 4f;
+    private bool _hudPressed;
+    private bool _hudDragging;
+    private Vector2 _hudPressPos;
+    private Vector2 _hudGrabOffset;
+
+    private void OnHudDragInput(InputEvent ev)
+    {
+        try
+        {
+            if (_hudColumn == null || !GodotObject.IsInstanceValid(_hudColumn))
+            {
+                return;
+            }
+            if (ev is InputEventMouseButton mb)
+            {
+                if (mb.ButtonIndex == MouseButton.Right && mb.Pressed)
+                {
+                    _hudPressed = false;
+                    _hudDragging = false;
+                    _draggedHudPos = null;
+                    RepositionPanels();
+                    return;
+                }
+                if (mb.ButtonIndex == MouseButton.Left)
+                {
+                    if (mb.Pressed && mb.DoubleClick)
+                    {
+                        _hudPressed = false;
+                        _hudDragging = false;
+                        _draggedHudPos = null;
+                        RepositionPanels();
+                    }
+                    else if (mb.Pressed)
+                    {
+                        _hudPressed = true;
+                        _hudDragging = false;
+                        _hudPressPos = mb.GlobalPosition;
+                        _hudGrabOffset = mb.GlobalPosition - _hudColumn.Position;
+                    }
+                    else
+                    {
+                        if (_hudDragging)
+                        {
+                            _draggedHudPos = _hudColumn.Position;
+                        }
+                        _hudPressed = false;
+                        _hudDragging = false;
+                    }
+                }
+                return;
+            }
+            if (ev is InputEventMouseMotion mm && _hudPressed)
+            {
+                if (!_hudDragging && mm.GlobalPosition.DistanceTo(_hudPressPos) < HudDragThreshold)
+                {
+                    return;
+                }
+                _hudDragging = true;
+                Vector2 next = ClampHudPos(mm.GlobalPosition - _hudGrabOffset);
+                _hudColumn.Position = next;
+                _draggedHudPos = next;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Log($"[SimHud] Drag input failed: {ex.Message}");
+        }
+    }
+
+    private Vector2 ClampHudPos(Vector2 pos)
+    {
+        if (_hudColumn == null || !GodotObject.IsInstanceValid(_hudColumn))
+        {
+            return pos;
+        }
+        Vector2 vp = _hudColumn.GetViewportRect().Size;
+        float w = Math.Max(PanelWidth, _hudColumn.Size.X);
+        float maxX = Math.Max(0f, vp.X - 80f);
+        float minX = -w + 80f;
+        float maxY = Math.Max(0f, vp.Y - 40f);
+        return new Vector2(Math.Clamp(pos.X, minX, maxX), Math.Clamp(pos.Y, 0f, maxY));
+    }
+
+    private void MakeDraggableCard(PanelContainer card)
+    {
+        card.MouseFilter = Control.MouseFilterEnum.Stop;
+        card.MouseDefaultCursorShape = Control.CursorShape.Move;
+        card.Connect(Control.SignalName.GuiInput, Callable.From<InputEvent>(OnHudDragInput));
+    }
+
     private const float PanelLeft = 16f;
 
     /// <summary>Chip Y when no top bar is on screen (main menu, character select).</summary>
@@ -2863,8 +2967,17 @@ internal sealed class SimHud
                 return;
             }
 
+            if (_hudDragging)
+            {
+                return;
+            }
+
             Vector2 want;
-            if (SimToolbar.Instance.UndockedRect() is { } toolbar)
+            if (_draggedHudPos is { } dragged)
+            {
+                want = ClampHudPos(dragged);
+            }
+            else if (SimToolbar.Instance.UndockedRect() is { } toolbar)
             {
                 float height = AdviceColumn.BlockHeight(_hudColumn.Size.Y,
                     HasVisibleHudCards(), SimCoachChip.Instance.StackHeight());

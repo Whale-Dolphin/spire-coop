@@ -200,11 +200,31 @@ internal static class SimMpM1Runtime
 
     public static bool TriggerPartnerGo() => _controller?.TriggerPartnerGo() ?? false;
 
+    public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
+    public const string WinInstallCommand =
+        "irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex";
+    public const string MacInstallCommand =
+        "curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash";
+
+    public static string LauncherSetupCommand()
+    {
+        string os = Godot.OS.GetName();
+        if (string.Equals(os, "Windows", StringComparison.OrdinalIgnoreCase))
+        {
+            return WinInstallCommand;
+        }
+        if (string.Equals(os, "macOS", StringComparison.OrdinalIgnoreCase))
+        {
+            return MacInstallCommand;
+        }
+        return ReleasesUrl;
+    }
+
     public static string DescribeUnavailableReason()
     {
         if (!Enabled)
         {
-            return "M1 disabled (mp_m1_enabled=false)";
+            return L10n.T("Multiplayer AI is disabled (mp_m1_enabled=false).");
         }
         if (!string.IsNullOrEmpty(LoadError))
         {
@@ -212,11 +232,23 @@ internal static class SimMpM1Runtime
         }
         if (!IsConnected)
         {
-            // The mod never starts the server itself (Workshop rules): say who does.
             string port = $"127.0.0.1:{_settings.ServerPort}";
-            return string.IsNullOrEmpty(LastConnectError)
-                ? $"M1 not connected ({port}) - start the SpireCoop Launcher"
-                : $"M1 not connected ({port}) - start the SpireCoop Launcher: {LastConnectError}";
+            if (!string.IsNullOrEmpty(LastConnectError)
+                && (LastConnectError.Contains("protocol_version", StringComparison.OrdinalIgnoreCase)
+                    || LastConnectError.Contains("schema_version", StringComparison.OrdinalIgnoreCase)
+                    || LastConnectError.Contains("mod_version", StringComparison.OrdinalIgnoreCase)
+                    || LastConnectError.Contains("min_mod_version", StringComparison.OrdinalIgnoreCase)))
+            {
+                return L10n.F(
+                    "SpireCoop Launcher version mismatch ({0}). Restart the Launcher to auto-update, or download the latest release: {1}",
+                    LastConnectError,
+                    ReleasesUrl);
+            }
+            // The mod never starts external processes (Workshop rules): guide the host cleanly.
+            return L10n.F(
+                "Local AI Launcher not detected ({0}). Only the host needs it (co-op friends need nothing).\nDownload portable Launcher or run one-line setup: {1}\nClick \"Setup AI Launcher\" on the top-right bar to copy the setup command; the game connects automatically.",
+                port,
+                ReleasesUrl);
         }
         return "";
     }
@@ -384,6 +416,7 @@ internal static class SimMpM1Runtime
             GameVersion = _encoder.Vocab.GameVersion,
             ResetFlags = _encoder.ResetFlags,
             ClientRole = role,
+            ModVersion = MainFile.ModVersion,
         };
         TaskHelper.RunSafely(ConnectAsync(hello));
     }

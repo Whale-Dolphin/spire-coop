@@ -11,10 +11,11 @@
 [list]
 [*] [b]单人 + 多人统一体验[/b]：单人模式支持关 / 教练（F5 偷看）/ 提示 / AI 代打（F7）；多人模式无缝接入本地多人合作神经网络服务（127.0.0.1:19042）。
 [*] [b]2–4 人联机 AI 队友[/b]：房主可在联机大厅自由添加 1–3 名 AI 队友，支持 6 角色自由搭配，支持 Global B2 原生战斗“等待队友先出牌”协同。
-[*] [b]统一原生左侧 HUD 与三视角切换（Shift+F4）[/b]：
+[*] [b]统一原生左侧 HUD 与三视角切换（Shift+F4，支持自由拖动）[/b]：
     — [b]只看 AI[/b]：每个 AI 队友一张独立原生卡片，展示下一步动作/等待目标的实时概率进度条与最近出牌记录；
     — [b]AI + 我[/b]：上方显示“我的建议”（保留教练/提示分档），下方紧接所有 AI 队友卡片，共享全队联合概率尺度；
-    — [b]全局[/b]：一个统一大面板，按全队联合概率直接排列所有人的下一步最优动作。
+    — [b]全局[/b]：一个统一大面板，按全队联合概率直接排列所有人的下一步最优动作；
+    — [b]自由拖动[/b]：鼠标左键按住卡片任意位置即可拖动摆放，双击或右键单击恢复默认位置。
 [*] [b]人类优先协作（默认开启）[/b]：在地图选路、共享事件与宝箱选遗物界面，AI 队友默认先等真人玩家投票，自动跟随真人地图/共享事件选择，并避让队友已选宝箱遗物。
 [*] [b]4 人联机 Steam P2P 实时同步（好友零配置）[/b]：
     — [b]不装 Mod 的好友[/b]：可直接加入房主房间与 AI 队友同玩，无任何兼容冲突；
@@ -25,7 +26,10 @@
 [list]
 [*] [b]必须前置 Mod[/b]：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127]BaseLib[/url]（Alchyr，>= 3.4.7）
 [*] [b]联机好友（仅看实时概率）[/b]：只需在创意工坊订阅 BaseLib + SpireCoop 即可，零配置即用。
-[*] [b]房主（运行本地推理服务）[/b]：请前往开源仓库 [url=https://github.com/Whale-Dolphin/spire-coop]https://github.com/Whale-Dolphin/spire-coop[/url] 查看本机 Python 服务启动指南、自动显卡加速（Windows/Linux NVIDIA GPU 自动启用 CUDA bf16/fp16，Mac 自动使用高性能 CPU）及外部权重配置说明。
+[*] [b]房主 / 1 人带 AI 队友（免装 Python，一键安装与自动更新）[/b]：游戏内右上角未连接时会显示「安装/启动 AI 服务」一键复制按钮，也可直接在终端运行以下一行命令（自动检测 Steam 游戏目录、自动下载便携运行时与模型并自动热更新）：
+    — [b]Windows (PowerShell)[/b]：[code]irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex[/code]
+    — [b]macOS (终端)[/b]：[code]curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash[/code]
+    — 或前往 [url=https://github.com/Whale-Dolphin/spire-coop/releases]GitHub Releases[/url] 下载绿色免安装包（Windows 双击 Start-SpireCoop.bat / macOS 双击 Start-SpireCoop.command）。
 [/list]
 
 [h2]使用的开源项目与致谢[/h2]

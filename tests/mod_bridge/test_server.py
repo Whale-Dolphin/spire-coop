@@ -619,3 +619,37 @@ def test_reconnect_clears_previous_episode():
     assert backend.episode_resets == 0
     asyncio.run(_exchange(server, hello))
     assert backend.episode_resets == 1
+
+
+def test_handshake_mod_version_negotiation() -> None:
+    backend = DummyPolicyBackend()
+    expect = HandshakeExpectation(
+        vocab_hash=100,
+        catalog_hash=200,
+        sts2_sha256="abc",
+        reset_flags=15131,
+        min_mod_version="0.1.1",
+    )
+    server = MultiplayerInferenceServer(backend, expect, host="127.0.0.1", port=0)
+
+    # Too old mod_version -> rejected with clear version info in HELLO_ACK
+    old_hello = {**_hello(), "mod_version": "0.1.0"}
+    replies_old = asyncio.run(_exchange(server, encode_message(WireMessageType.HELLO, old_hello)))
+    assert len(replies_old) == 1
+    assert replies_old[0].meta["ok"] is False
+    assert "mod_version" in replies_old[0].meta["error"]
+    assert replies_old[0].meta["min_mod_version"] == "0.1.1"
+    assert replies_old[0].meta["launcher_version"]
+
+    # Matching or newer mod_version -> accepted
+    ok_hello = {**_hello(), "mod_version": "0.1.1"}
+    replies_ok = asyncio.run(_exchange(server, encode_message(WireMessageType.HELLO, ok_hello)))
+    assert len(replies_ok) == 1
+    assert replies_ok[0].meta["ok"] is True
+    assert replies_ok[0].meta["min_mod_version"] == "0.1.1"
+    assert replies_ok[0].meta["launcher_version"]
+
+    # Legacy clients that omit mod_version remain compatible
+    replies_legacy = asyncio.run(_exchange(server, encode_message(WireMessageType.HELLO, _hello())))
+    assert len(replies_legacy) == 1
+    assert replies_legacy[0].meta["ok"] is True

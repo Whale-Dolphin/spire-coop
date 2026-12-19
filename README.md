@@ -8,7 +8,7 @@
 
 - **Unified Solo Base (`SpireToE2EStudent`, 70.6M params)**: native SpireHost tokenization + 6-layer SwiGLU Transformer covering all 6 characters (`IRONCLAD`, `SILENT`, `DEFECT`, `REGENT`, `NECROBINDER`, `FOOL`).
 - **Multiplayer Cooperative Models (`Global B2` & `M1/M2`)**: supports both single-frame team-wide **Global B2 (`team_global_b2/1`)** with native combat `WAIT` and ego-frame **M1/M2 (`mp_spire_student/1`)**.
-- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.1)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local Python inference server; subscribed friends need zero Python, zero GPU, and zero weights; pure solo `:9002` stays compatible with standalone Spire Mentor).
+- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.1)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click setup command copy button (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights; pure solo `:9002` stays compatible with standalone Spire Mentor).
 - **Local Co-op Inference Server (`spire-coop-mod-server`)**: loopback TCP (`127.0.0.1:19042`) with `--device auto` (probed CUDA `bf16`/`fp16` on Windows/Linux, automatic `fp32` CPU fallback on macOS/CPU hosts) and **human-lead co-op assist** (AI partners wait for human players to vote first, follow human map/shared-event votes, and avoid claiming treasure relics already picked by teammates).
 
 > **Disclaimer**: *Slay the Spire 2* is copyright Mega Crit Games. This project is independent and **not affiliated with or endorsed by Mega Crit Games**. This repository contains **no game assets, no game binaries/DLLs, no `catalog.json`, and no trained model weights**.
@@ -17,25 +17,37 @@
 
 ---
 
-## Download & Installation Guide (Self-Contained — No SpireNet Clone or .NET 9 SDK Needed)
+## Download & Installation Guide (No Python Required — Self-Updating Portable Runtime)
 
-1. **Install the mod (all players)**: subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) (`>= 3.4.7`) and **SpireCoop** on Steam Workshop, or extract `SpireCoop-v0.1.1.zip` from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) into `<GameDir>/mods/SpireCoop/`. **Friends receiving advice from a host are done here — no Python or weights required.**
-2. **Launch *Slay the Spire 2* to the main menu (keep it open; host / 1P+AI)**: `SpireCoop.dll` automatically exports `vocab.json` and `catalog.json` from your legal game install (works on `v0.115.0` and future patches) into `%LOCALAPPDATA%\SpireCoop\vocab` (macOS: `~/Library/Application Support/SpireCoop/vocab`).
-3. **Start the local AI server**: download and extract `SpireCoop-Launcher.zip` (bundles the minimal pure-Python `spire` runtime) from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases), then run inside the folder:
+### Co-op Friends (Zero Setup)
+Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) (`>= 3.4.7`) and **SpireCoop** on Steam Workshop, then join the host's lobby. **No Python, launcher, or model weights needed.**
 
-```powershell
-# Windows NVIDIA GPUs (RTX 50-series Blackwell / RTX 30/40-series) — install CUDA PyTorch first:
-python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+### Host / 1P + AI Teammates (Recommended: One-Line Installer or Portable Bundle)
 
-# Install and launch (downloads & SHA-256 checks global-b2-bf16.pt, hot-aligns vocab with the running game, extracts English localization, serves 127.0.0.1:19042):
-python -m pip install .
-python spirecoop_launcher.py
-```
+#### Option A: One-Line Auto-Installer (auto-detects Steam game folder, avoids Workshop duplicates, creates Desktop shortcut)
 
-- When the game is open on the main menu, `SpireCoop.dll` automatically detects `vocab_seed.json` and hot-re-exports aligned `vocab.json` / `catalog.json` within ~2 s (no game restart needed); if you run the launcher before opening the game, simply start the game once to the main menu and re-run the launcher.
-- macOS / CPU-only hosts only need the last two commands (automatic `fp32` CPU fallback, ~22 ms/step).
-- Pass `--game-dir "<Slay the Spire 2 install dir>"` if Steam is in a custom location, or `--offline --checkpoint global-b2-bf16.pt` for offline use. The mod never spawns external processes.
-- See [`docs/MOD_INSTALL_WINDOWS_ZH.md`](docs/MOD_INSTALL_WINDOWS_ZH.md) (Chinese Windows guide) and [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md).
+- **Windows (PowerShell)**:
+  ```powershell
+  irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex
+  ```
+- **macOS (Terminal)**:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash
+  ```
+
+#### Option B: Double-Click Portable Bundle (zero system Python required)
+Download and extract the bundle for your platform from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases):
+- **Windows**: `SpireCoop-Launcher-win-x64.zip` → double-click `Start-SpireCoop.bat`
+- **macOS (Apple Silicon)**: `SpireCoop-Launcher-mac-arm64.zip` → double-click `Start-SpireCoop.command`
+
+> **How Updates Work (3-Layer Auto-Updater)**: The stripped portable Python + CPU PyTorch + NumPy runtime (~200 MB) is installed **once**. Every subsequent launch checks `manifest.json` in <1 s: app code updates download only ~150 KB (`spirecoop-app.zip`) with SHA-256 verification and atomic swap; new model weights auto-download and prune stale caches; Workshop mods auto-update via Steam while non-Workshop local mods auto-update in place. Pass `--offline --checkpoint <path>` for offline runs.
+>
+> **CPU vs. NVIDIA CUDA**: Batch-1 gameplay inference already runs smoothly on CPU (~15–25 ms/step) without a ~2.5 GB CUDA toolkit download. Windows NVIDIA users who want CUDA 12.8 `bf16`/`fp16` acceleration can run `install_win.ps1 -Cuda` or follow [`docs/MOD_INSTALL_WINDOWS_ZH.md`](docs/MOD_INSTALL_WINDOWS_ZH.md).
+
+#### In-Game Tips
+- **Draggable HUD Panel**: Left-drag anywhere on the Global / Advice / AI teammates card to reposition it; double-click or right-click to snap back to default.
+- **Automatic Vocab Hot-Alignment**: Launch the game or the launcher in either order — once *Slay the Spire 2* reaches the main menu, `SpireCoop.dll` automatically exports aligned `vocab.json` / `catalog.json` with no game restart needed.
+- See [`docs/MOD_INSTALL_WINDOWS_ZH.md`](docs/MOD_INSTALL_WINDOWS_ZH.md) (Chinese setup & manual CUDA guide) and [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md).
 
 ## Latest Results (Ascension 10, Real C# SpireHost)
 

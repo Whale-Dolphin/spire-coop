@@ -95,6 +95,9 @@ internal sealed class SimToolbar
     private HBoxContainer? _row;
     private Button? _badge;
     private Button? _stop;
+#if SPIRE_MP_M1
+    private Button? _setupLauncher;
+#endif
     private Panel? _aiFrame;
 
     private PanelContainer? _popover;
@@ -393,6 +396,15 @@ internal sealed class SimToolbar
         _stop.Visible = false;
         row.AddChild(_stop);
 
+#if SPIRE_MP_M1
+        _setupLauncher = SimUiKit.MakeButton(L10n.T("Setup AI Launcher"),
+            L10n.T("Local AI Launcher is not running (host only). Click to copy the one-line setup command to your clipboard."),
+            CopyLauncherSetupCommand, SetHint);
+        SimUiKit.SetLit(_setupLauncher, CoachColor);
+        _setupLauncher.Visible = false;
+        row.AddChild(_setupLauncher);
+#endif
+
         // The drag handle: a Stop region of its own, so the badge keeps plain
         // click semantics.
         Label grip = SimUiKit.SmallLabel("⠿", new Color(0.85f, 0.88f, 0.95f), 18);
@@ -548,6 +560,9 @@ internal sealed class SimToolbar
                 new(L10n.T("HUD  (F4)"), L10n.T("Show / hide the advice HUD (F4)"), SimActions.ToggleHud),
                 new(L10n.T("Help  (F1)"), L10n.T("What everything does (F1)"), SimActions.ToggleHelp),
                 new(L10n.T("Settings"), L10n.T("Mod settings -- works mid-run (the main-menu page is run-locked)"), SimSettingsPanel.Instance.Toggle),
+#if SPIRE_MP_M1
+                new(L10n.T("Copy AI Launcher setup"), L10n.T("Copy the one-line Windows/macOS installer command (or Releases URL) for the local AI Launcher"), CopyLauncherSetupCommand),
+#endif
                 new(L10n.T("Report a bug  (Ctrl+Shift+B)"), L10n.T("Send this position and the logs to the developers, with a note on what went wrong"), SimActions.ReportBug),
             ], SetHint));
         AddSection(grid, L10n.T("More"), _moreRow);
@@ -665,6 +680,30 @@ internal sealed class SimToolbar
         }
         SetExpanded(!_expanded);
     }
+
+#if SPIRE_MP_M1
+    private void CopyLauncherSetupCommand()
+    {
+        try
+        {
+            string cmd = SimMpM1Runtime.LauncherSetupCommand();
+            DisplayServer.ClipboardSet(cmd);
+            string os = Godot.OS.GetName();
+            string msg = string.Equals(os, "Windows", StringComparison.OrdinalIgnoreCase)
+                ? L10n.T("Copied Windows one-line setup command! Open PowerShell, paste and press Enter to install & start the AI Launcher.")
+                : string.Equals(os, "macOS", StringComparison.OrdinalIgnoreCase)
+                    ? L10n.T("Copied macOS one-line setup command! Open Terminal, paste and press Enter to install & start the AI Launcher.")
+                    : L10n.F("Copied SpireCoop Releases URL: {0}", cmd);
+            SetNote(msg);
+            SimActionLog.Note(msg);
+            Logger.Log($"[SimToolbar] Copied Launcher setup command to clipboard ({os}).");
+        }
+        catch (Exception ex)
+        {
+            Logger.Log($"[SimToolbar] Clipboard copy failed: {ex.Message}");
+        }
+    }
+#endif
 
     private void SetExpanded(bool open)
     {
@@ -879,6 +918,18 @@ internal sealed class SimToolbar
                 SetText(_stop!, stop);
             }
         }
+#if SPIRE_MP_M1
+        if (Valid(_setupLauncher))
+        {
+            bool needLauncher = !hidden
+                && MpTeamView.IsMultiplayer
+                && SimMpM1Runtime.Enabled
+                && !SimMpM1Runtime.IsReady
+                && !SimActions.HostSyncOnly
+                && s.Mode != MentorMode.Off;
+            SetVisible(_setupLauncher!, needLauncher);
+        }
+#endif
         if (Valid(_aiFrame))
         {
             SetVisible(_aiFrame!, aiPlaying);

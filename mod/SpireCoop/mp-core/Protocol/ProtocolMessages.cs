@@ -34,6 +34,8 @@ public sealed class HelloMessage
     [JsonPropertyName("client_role")] public string ClientRole { get; set; } = "host";
     /// <summary>Capability: this client can send team-wide combat action tables (team_global_b2/1).</summary>
     [JsonPropertyName("global_actions")] public bool GlobalActions { get; set; } = true;
+    /// <summary>Optional mod semantic version (e.g. "0.1.1") for compatibility diagnostics.</summary>
+    [JsonPropertyName("mod_version")] public string ModVersion { get; set; } = "";
 }
 
 public sealed class HelloAckMessage
@@ -47,6 +49,10 @@ public sealed class HelloAckMessage
     [JsonPropertyName("device")] public string Device { get; set; } = "cpu";
     /// <summary>Server backend scores the whole team's actions; absent (false) on older servers.</summary>
     [JsonPropertyName("global_actions")] public bool GlobalActions { get; set; }
+    /// <summary>Optional launcher/server version for update compatibility checks.</summary>
+    [JsonPropertyName("launcher_version")] public string LauncherVersion { get; set; } = "";
+    /// <summary>Optional minimum mod version required by this server.</summary>
+    [JsonPropertyName("min_mod_version")] public string MinModVersion { get; set; } = "";
 }
 
 public sealed class PrivateOptionEntry

@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from spire_coop import __version__ as SPIRE_COOP_VERSION
 from spire_coop.mod_bridge.backend import DummyPolicyBackend, PolicyBackend, load_policy_backend
 from spire_coop.mod_bridge.coop_assist import (
     AssistConfig,
@@ -43,6 +44,26 @@ from spire_coop.mod_bridge.protocol import (
 )
 
 
+def _parse_semver(version: str) -> tuple[int, ...] | None:
+    parts = [p for p in str(version or "").strip().lstrip("vV").split(".") if p]
+    if not parts:
+        return None
+    nums: list[int] = []
+    for p in parts:
+        digits = ""
+        for ch in p:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        if not digits:
+            return None
+        nums.append(int(digits))
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums[:3])
+
+
 @dataclass(frozen=True)
 class HandshakeExpectation:
     schema_version: int = SCHEMA_VERSION
@@ -50,6 +71,7 @@ class HandshakeExpectation:
     catalog_hash: int | None = None
     sts2_sha256: str | None = None
     reset_flags: int | None = None
+    min_mod_version: str = "0.1.0"
 
 
 class MultiplayerInferenceServer:
@@ -119,6 +141,12 @@ class MultiplayerInferenceServer:
                 return f"sts2_sha256 mismatch: got {got_sha}, expected {self._expect.sts2_sha256}"
         if self._expect.reset_flags is not None and int(meta.get("reset_flags", -1)) != self._expect.reset_flags:
             return f"reset_flags mismatch: got {meta.get('reset_flags')}, expected {self._expect.reset_flags}"
+        got_mod_ver = str(meta.get("mod_version", "") or "").strip()
+        if got_mod_ver and self._expect.min_mod_version:
+            got_v = _parse_semver(got_mod_ver)
+            min_v = _parse_semver(self._expect.min_mod_version)
+            if got_v is not None and min_v is not None and got_v < min_v:
+                return f"mod_version too old: got {got_mod_ver}, min_mod_version={self._expect.min_mod_version}"
         return None
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -142,6 +170,7 @@ class MultiplayerInferenceServer:
                     err = self._validate_hello(env.meta)
                     backend_global = bool(getattr(self._backend, "supports_global_actions", False))
                     global_actions = err is None and backend_global and bool(env.meta.get("global_actions", False))
+                    launcher_ver = os.environ.get("SPIRECOOP_APP_VERSION") or SPIRE_COOP_VERSION
                     ack = {
                         "protocol_version": PROTOCOL_VERSION,
                         "ok": err is None,
@@ -153,6 +182,8 @@ class MultiplayerInferenceServer:
                         "dtype": str(getattr(self._backend, "dtype", "fp32")),
                         "global_actions": global_actions,
                         "coop_assist": self._assist.to_json(),
+                        "launcher_version": launcher_ver,
+                        "min_mod_version": self._expect.min_mod_version,
                     }
                     self._log(
                         f"HELLO ok={err is None} format={self._backend.model_format} "

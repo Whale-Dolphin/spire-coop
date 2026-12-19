@@ -1,15 +1,20 @@
 """Start the local SpireCoop multiplayer AI server independently of the game.
 
-Self-contained launcher:
-  1. Uses the bundled pure-Python `spire` + `spire_coop` packages (no external SpireNet clone needed).
-  2. Automatically downloads & SHA-256-verifies `global-b2-bf16.pt` from GitHub Releases.
-  3. Writes `vocab_seed.json` (model token ID order from checkpoint) into the default SpireCoop
-     vocab directory so the in-game `SpireCoop.dll` auto-exporter preserves exact ID alignment
-     on Windows, macOS, and future game patches without needing `.NET 9 SDK` or `SpireHost`.
-  4. Automatically extracts `fair-localization-eng.json` from the user's installed `SlayTheSpire2.pck`
-     so tactical text features never silently degrade to empty tables.
-  5. Auto-selects CUDA (`bf16`/`fp16`) on NVIDIA GPUs and CPU (`fp32`) on macOS/CPU-only hosts,
-     printing a clear hint if an NVIDIA GPU is present with CPU-only PyTorch installed.
+3-layer self-updating launcher:
+  Layer 1 (Mod):     Steam Workshop users get automatic Steam updates (skipped locally to prevent
+                     duplicates); non-Workshop users get SHA-256-verified auto-install/update.
+  Layer 2 (Runtime): Portable Python + PyTorch (CPU or CUDA) + NumPy installed ONCE (~200 MB).
+  Layer 3 (App):     Pure-Python `spire` + `spire_coop` + launcher (~150 KB), auto-updated in <1s
+                     from GitHub Releases `manifest.json` (`spirecoop-app.zip`) on startup.
+  Layer 4 (Weights): `global-b2-bf16.pt` cached by `<sha256>.pt`, auto-verified & old models pruned.
+
+Features:
+  - Writes `vocab_seed.json` (model token ID order from checkpoint) into the default SpireCoop
+    vocab directory so the in-game `SpireCoop.dll` auto-exporter preserves exact ID alignment
+    on Windows, macOS, and future game patches without needing `.NET 9 SDK` or `SpireHost`.
+  - Automatically extracts `fair-localization-eng.json` from the user's installed `SlayTheSpire2.pck`
+    so tactical text features never silently degrade to empty tables.
+  - Auto-selects CUDA (`bf16`/`fp16`) on NVIDIA GPUs and CPU (`fp32`) on macOS/CPU-only hosts.
 """
 from __future__ import annotations
 
@@ -24,16 +29,18 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Any, Callable
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
-# Allow running directly from an unzipped SpireCoop-Launcher folder or repo checkout without pip install.
+# Allow running directly from an unzipped SpireCoop-Launcher folder, <AppData>/SpireCoop/app, or repo checkout.
 for _cand in (HERE / "src", HERE.parent / "src"):
     if (_cand / "spire_coop").is_dir() and str(_cand) not in sys.path:
         sys.path.insert(0, str(_cand))
 
 MODEL = "global-b2-bf16.pt"
+DEFAULT_MANIFEST_URL = "https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/manifest.json"
 
 
 def app_data_root() -> Path:
@@ -44,6 +51,10 @@ def app_data_root() -> Path:
     else:
         root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
     return root / "SpireCoop"
+
+
+def app_install_dir() -> Path:
+    return app_data_root() / "app"
 
 
 def model_cache() -> Path:
@@ -64,13 +75,125 @@ def verify(path: Path, digest: str) -> None:
             raise ValueError(f"SHA-256 mismatch for {path.name}")
 
 
-def fetch(url: str):
+def fetch(url: str, *, timeout: float = 60.0):
     parts = urlparse(url)
     if parts.scheme not in ("https", "file") and not (
         parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost", "::1")
     ):
         raise ValueError("Use HTTPS or local files")
-    return urlopen(url, timeout=60)
+    return urlopen(url, timeout=timeout)
+
+
+def fetch_remote_manifest(
+    manifest_url: str,
+    *,
+    timeout: float = 4.0,
+    fetcher: Callable[..., Any] = fetch,
+) -> dict[str, Any] | None:
+    """Best-effort fetch of remote release `manifest.json` (never raises on network outages)."""
+    if not manifest_url:
+        return None
+    try:
+        with fetcher(manifest_url, timeout=timeout) as resp:
+            data = json.load(resp)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _needs_app_update(local_manifest: dict[str, Any], remote_manifest: dict[str, Any]) -> bool:
+    from spire_coop.mod_bridge.mod_installer import parse_semver
+
+    app_url = str(remote_manifest.get("app_url") or "").strip()
+    app_sha = str(remote_manifest.get("app_sha256") or "").strip().lower()
+    if not app_url or not re.fullmatch(r"[a-f0-9]{64}", app_sha):
+        return False
+
+    local_sha = str(local_manifest.get("app_sha256") or "").strip().lower()
+    if local_sha and local_sha == app_sha:
+        return False
+
+    rem_ver = parse_semver(str(remote_manifest.get("app_version") or remote_manifest.get("version") or ""))
+    loc_ver = parse_semver(str(local_manifest.get("app_version") or local_manifest.get("version") or ""))
+    if rem_ver is not None and loc_ver is not None:
+        if rem_ver > loc_ver:
+            return True
+        if rem_ver < loc_ver:
+            return False
+        # Same version number: update only if local sha is recorded and differs
+        return bool(local_sha and local_sha != app_sha)
+    return bool(app_sha and app_sha != local_sha)
+
+
+def update_app_layer(
+    local_manifest: dict[str, Any],
+    remote_manifest: dict[str, Any],
+    target_app_dir: Path,
+    *,
+    fetcher: Callable[..., Any] = fetch,
+) -> Path | None:
+    """Download, SHA-256 verify, and atomically swap Layer 3 pure-Python `app/` (~150 KB).
+
+    Returns the new `spirecoop_launcher.py` path if updated, else `None`.
+    """
+    from spire_coop.mod_bridge.mod_installer import download_and_verify_file, safe_extract_zip
+
+    if not _needs_app_update(local_manifest, remote_manifest):
+        return None
+
+    app_url = str(remote_manifest["app_url"]).strip()
+    app_sha = str(remote_manifest["app_sha256"]).strip().lower()
+    target_app_dir = target_app_dir.resolve()
+    target_app_dir.parent.mkdir(parents=True, exist_ok=True)
+
+    ver_label = str(remote_manifest.get("app_version") or remote_manifest.get("version") or "latest")
+    print(f"[SpireCoop] Updating Launcher app code to v{ver_label} (~150 KB)...", flush=True)
+
+    staging_root = Path(tempfile.mkdtemp(prefix="app_update_", dir=target_app_dir.parent))
+    backup_dir = target_app_dir.parent / f"{target_app_dir.name}.bak"
+    try:
+        archive = download_and_verify_file(
+            app_url,
+            app_sha,
+            staging_root / "spirecoop-app.zip",
+            fetcher=lambda u: fetcher(u, timeout=30.0),
+        )
+        extracted = staging_root / "extracted"
+        extracted.mkdir()
+        safe_extract_zip(archive, extracted)
+
+        # Support either files at root or wrapped in a single `app/` / `SpireCoop-Launcher/` folder.
+        src_root = extracted
+        if not (src_root / "spirecoop_launcher.py").is_file():
+            for child in extracted.iterdir():
+                if child.is_dir() and (child / "spirecoop_launcher.py").is_file():
+                    src_root = child
+                    break
+        if not (src_root / "spirecoop_launcher.py").is_file():
+            raise ValueError("spirecoop-app.zip missing spirecoop_launcher.py")
+
+        # Persist the authoritative manifest alongside the updated app code.
+        (src_root / "manifest.json").write_text(
+            json.dumps(remote_manifest, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        if target_app_dir.exists():
+            os.replace(target_app_dir, backup_dir)
+        try:
+            os.replace(src_root, target_app_dir)
+        except Exception:
+            if backup_dir.exists() and not target_app_dir.exists():
+                os.replace(backup_dir, target_app_dir)
+            raise
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        print(f"[SpireCoop] App updated to v{ver_label} -> {target_app_dir}", flush=True)
+        return target_app_dir / "spirecoop_launcher.py"
+    finally:
+        shutil.rmtree(staging_root, ignore_errors=True)
 
 
 def resolve_model(manifest: dict, cache: Path, offline: bool = False) -> Path:
@@ -92,6 +215,28 @@ def resolve_model(manifest: dict, cache: Path, offline: bool = False) -> Path:
         verify(tmp, digest)
         os.replace(tmp, target)
     return target
+
+
+def prune_old_models(cache: Path, keep_digest: str, *, keep_extra: int = 1) -> list[Path]:
+    """Delete stale cached `<sha256>.pt` checkpoints, keeping `keep_digest` plus `keep_extra` newest."""
+    if not cache.is_dir():
+        return []
+    keep_name = f"{keep_digest.lower()}.pt"
+    others: list[Path] = []
+    for p in cache.iterdir():
+        if not p.is_file() or p.suffix != ".pt" or p.name.lower() == keep_name:
+            continue
+        if re.fullmatch(r"[a-f0-9]{64}\.pt", p.name.lower()):
+            others.append(p)
+    others.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    removed: list[Path] = []
+    for stale in others[max(0, int(keep_extra)) :]:
+        try:
+            stale.unlink()
+            removed.append(stale)
+        except OSError:
+            pass
+    return removed
 
 
 def write_vocab_seed_from_checkpoint(model_path: Path, vocab_dir: Path) -> Path | None:
@@ -173,17 +318,32 @@ def check_vocab_aligned_with_seed(vocab_dir: Path, seed_path: Path | None) -> tu
     return True, "ok"
 
 
-def wait_for_aligned_vocab(vocab_dir: Path, seed_path: Path | None, timeout_s: float = 10.0) -> tuple[bool, str]:
-    """Wait briefly when an already-running game can hot-re-export `vocab.json` after `vocab_seed.json` is written."""
+def wait_for_aligned_vocab(
+    vocab_dir: Path,
+    seed_path: Path | None,
+    timeout_s: float = 10.0,
+    *,
+    wait_when_missing: bool = False,
+) -> tuple[bool, str]:
+    """Wait briefly when an already-running (or freshly started) game exports aligned `vocab.json`."""
     ok, reason = check_vocab_aligned_with_seed(vocab_dir, seed_path)
-    if ok or reason == "missing" or timeout_s <= 0:
+    if ok or timeout_s <= 0:
         return ok, reason
-    print(
-        f"[SpireCoop] Existing vocab.json needs ID alignment ({reason}).\n"
-        f"[SpireCoop] Wrote vocab_seed.json; waiting up to {timeout_s:.0f}s for a running game on the main menu "
-        f"to auto-re-export aligned vocab.json...",
-        flush=True,
-    )
+    if reason == "missing" and not wait_when_missing:
+        return False, "missing"
+    if reason == "missing":
+        print(
+            f"[SpireCoop] vocab_seed.json 已就绪，正在等待《杀戮尖塔2》启动到主菜单自动导出词表（无需关闭本窗口）...\n"
+            f"[SpireCoop] Waiting up to {timeout_s:.0f}s for Slay the Spire 2 (main menu) to export vocab.json into {vocab_dir}...",
+            flush=True,
+        )
+    else:
+        print(
+            f"[SpireCoop] Existing vocab.json needs ID alignment ({reason}).\n"
+            f"[SpireCoop] Wrote vocab_seed.json; waiting up to {timeout_s:.0f}s for a running game on the main menu "
+            f"to auto-re-export aligned vocab.json...",
+            flush=True,
+        )
     deadline = time.monotonic() + float(timeout_s)
     while time.monotonic() < deadline:
         time.sleep(0.5)
@@ -195,7 +355,7 @@ def wait_for_aligned_vocab(vocab_dir: Path, seed_path: Path | None, timeout_s: f
 
 
 def _warn_if_nvidia_cpu_torch() -> None:
-    """Print a helpful tip if an NVIDIA GPU is present but CPU-only PyTorch was installed."""
+    """Print a helpful tip if an NVIDIA GPU is present with CPU-only PyTorch installed."""
     try:
         import torch
 
@@ -218,20 +378,38 @@ def _warn_if_nvidia_cpu_torch() -> None:
         gpu_name = ""
     if gpu_name:
         print(
-            f"[SpireCoop] NOTE: Detected NVIDIA GPU ({gpu_name}), but PyTorch has CUDA disabled "
-            f"(falling back to CPU). For ~5x faster GPU inference (especially RTX 50-series), run:\n"
-            f"    pip install --upgrade torch --index-url https://download.pytorch.org/whl/cu128",
+            f"[SpireCoop] Info: Running on fast CPU mode (NVIDIA {gpu_name} also detected; CPU is already smooth for batch=1 gameplay).",
             flush=True,
         )
 
 
+def _load_local_manifest(path: Path) -> dict[str, Any]:
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError):
+            pass
+    return {}
+
+
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=HERE / "manifest.json")
+    parser.add_argument(
+        "--manifest-url",
+        default=os.environ.get("SPIRECOOP_MANIFEST_URL", DEFAULT_MANIFEST_URL),
+        help="Remote release manifest.json URL for fast app/model/mod auto-updates",
+    )
     parser.add_argument("--release-url", help="Release asset base URL or model URL with --sha256")
     parser.add_argument("--sha256")
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--no-update", action="store_true", help="Skip automatic app/mod update check")
+    parser.add_argument("--install-mod", action="store_true", help="Auto-install Mod into game folder if not on Workshop")
+    parser.add_argument("--updated", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--vocab-dir", type=Path, default=default_vocab_dir())
     parser.add_argument("--game-dir", type=Path, default=None, help="Slay the Spire 2 install dir (auto-detected)")
     parser.add_argument("--port", type=int, default=19042)
@@ -240,12 +418,50 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--wait-vocab-s",
         type=float,
-        default=10.0,
-        help="Seconds to wait for a running game to auto-re-export aligned vocab.json after writing vocab_seed.json",
+        default=300.0,
+        help="Seconds to wait for Slay the Spire 2 (main menu) to auto-export aligned vocab.json",
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
-    # 1. Resolve & download/verify model weights first so we can drop vocab_seed.json immediately.
+    local_manifest = _load_local_manifest(args.manifest)
+    manifest: dict[str, Any] = dict(local_manifest)
+
+    # 0. Layer 3 fast auto-update (~150 KB app code + manifest check, skipped on --offline / --no-update)
+    if not args.offline and not args.no_update and not args.updated and not args.release_url:
+        remote = fetch_remote_manifest(args.manifest_url, timeout=4.0)
+        if remote is not None:
+            try:
+                new_launcher = update_app_layer(local_manifest, remote, app_install_dir())
+                if new_launcher is not None and new_launcher.is_file():
+                    reexec_argv = [a for a in raw_argv if a != "--updated"] + [
+                        "--updated",
+                        "--manifest",
+                        str(new_launcher.parent / "manifest.json"),
+                    ]
+                    return subprocess.call([sys.executable, str(new_launcher), *reexec_argv])
+            except Exception as exc:
+                print(f"[SpireCoop] WARNING: App auto-update skipped ({exc})", flush=True)
+            # Even when app code is unchanged, adopt remote model/mod metadata if present.
+            manifest.update(remote)
+
+    app_ver = str(manifest.get("app_version") or manifest.get("version") or "").strip()
+    if app_ver:
+        os.environ["SPIRECOOP_APP_VERSION"] = app_ver
+
+    # 1. Layer 1 Mod check / non-Workshop auto-install or auto-update (never duplicates Steam Workshop)
+    try:
+        from spire_coop.mod_bridge.mod_installer import ensure_mod_installed_or_updated
+
+        ensure_mod_installed_or_updated(
+            manifest,
+            explicit_game_dir=args.game_dir,
+            auto_install=args.install_mod,
+            offline=args.offline or args.no_update,
+        )
+    except Exception as exc:
+        print(f"[SpireCoop] WARNING: Mod check skipped ({exc})", flush=True)
+
+    # 2. Layer 4 Model weight download, SHA-256 verification, and old-model cleanup
     if args.checkpoint:
         model = args.checkpoint.expanduser()
         if not model.is_file():
@@ -260,17 +476,19 @@ def main(argv: list[str] | None = None) -> int:
             with fetch(base + "/manifest.json") as stream:
                 manifest = json.load(stream)
             manifest["url"] = base + "/" + MODEL
-        else:
-            manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         if "sha256" not in manifest:
-            parser.error("This build requires a local --checkpoint")
-        model = resolve_model(manifest, model_cache(), args.offline)
+            parser.error("This build requires a local --checkpoint (or manifest.json with model sha256/url)")
+        cache = model_cache()
+        model = resolve_model(manifest, cache, args.offline)
+        pruned = prune_old_models(cache, str(manifest["sha256"]), keep_extra=1)
+        if pruned:
+            print(f"[SpireCoop] Cleaned up {len(pruned)} old cached model weight(s).", flush=True)
 
     vocab_dir = args.vocab_dir.expanduser()
     vocab_dir.mkdir(parents=True, exist_ok=True)
     seed_path = write_vocab_seed_from_checkpoint(model, vocab_dir)
 
-    # 2. Auto-extract fair-localization-eng.json from the user's installed SlayTheSpire2.pck
+    # 3. Auto-extract fair-localization-eng.json from the user's installed SlayTheSpire2.pck
     from spire_coop.mod_bridge.pck_localization import ensure_fair_localization
 
     try:
@@ -288,8 +506,13 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"[SpireCoop] WARNING: Localization extraction skipped ({exc})", flush=True)
 
-    # 3. Verify vocab.json & catalog.json exist and are aligned with vocab_seed.json
-    vocab_ok, vocab_reason = wait_for_aligned_vocab(vocab_dir, seed_path, timeout_s=args.wait_vocab_s)
+    # 4. Verify vocab.json & catalog.json exist and are aligned with vocab_seed.json
+    vocab_ok, vocab_reason = wait_for_aligned_vocab(
+        vocab_dir,
+        seed_path,
+        timeout_s=args.wait_vocab_s,
+        wait_when_missing=args.wait_vocab_s > 0,
+    )
     if not vocab_ok:
         if vocab_reason == "missing":
             parser.error(
