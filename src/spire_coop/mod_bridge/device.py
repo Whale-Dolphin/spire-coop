@@ -21,8 +21,10 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable
 
-DEVICE_CHOICES = ("auto", "cuda", "mps", "mps-hybrid", "cpu")
+DEVICE_CHOICES = ("auto", "cuda", "cuda-hybrid", "dml-hybrid", "mps", "mps-hybrid", "cpu")
 HYBRID_DEVICE = "mps-hybrid"
+CUDA_HYBRID_DEVICE = "cuda-hybrid"
+DML_HYBRID_DEVICE = "dml-hybrid"
 DTYPE_CHOICES = ("auto", "fp32", "bf16", "fp16")
 
 
@@ -39,13 +41,31 @@ class InferenceDevice:
 
     @property
     def torch_device(self) -> str:
-        """Device holding the batch, the front-end and the heads (cpu for mps-hybrid)."""
-        return "cpu" if self.device == HYBRID_DEVICE else self.device
+        """Device holding the batch, the front-end and the heads (cpu for hybrid modes)."""
+        return "cpu" if self.device in (HYBRID_DEVICE, CUDA_HYBRID_DEVICE, DML_HYBRID_DEVICE) else self.device
 
     @property
     def trunk_device(self) -> str | None:
-        """Separate device for the transformer blocks, or None when the whole model shares `torch_device`."""
-        return "mps" if self.device == HYBRID_DEVICE else None
+        """Separate torch device for the transformer blocks, or None when single-device or ONNX DirectML."""
+        if self.device == HYBRID_DEVICE:
+            return "mps"
+        if self.device == CUDA_HYBRID_DEVICE:
+            return "cuda"
+        return None
+
+    @property
+    def is_dml_hybrid(self) -> bool:
+        return self.device == DML_HYBRID_DEVICE
+
+    @property
+    def display_label(self) -> str:
+        if self.device == DML_HYBRID_DEVICE:
+            return "DirectML GPU"
+        if self.device.startswith("cuda"):
+            return "CUDA GPU"
+        if self.device.startswith("mps"):
+            return "Apple MPS"
+        return "CPU"
 
     @property
     def autocast_enabled(self) -> bool:
@@ -96,14 +116,25 @@ def resolve_inference_device(
     *,
     torch_module: Any | None = None,
     probe: Callable[[Any, str], None] | None = None,
+    dml_probe: Callable[[], tuple[bool, str]] | None = None,
     log: Callable[[str], None] | None = None,
 ) -> InferenceDevice:
-    """Pick a working device + precision. `torch_module` / `probe` are injectable for tests."""
+    """Pick a working device + precision. `torch_module` / `probe` / `dml_probe` are injectable for tests."""
+    explicit_mock = torch_module is not None
     if torch_module is None:
         import torch as torch_module  # noqa: PLC0415
     torch = torch_module
     run_probe = probe or _probe_kernel
     emit = log or (lambda _msg: None)
+
+    def _run_dml_probe() -> tuple[bool, str]:
+        if dml_probe is not None:
+            return dml_probe()
+        if explicit_mock:
+            return False, "mocked"
+        from spire_coop.mod_bridge.dml_trunk import probe_directml
+
+        return probe_directml()
 
     req = str(requested_device).strip().lower()
     if req not in DEVICE_CHOICES and not req.startswith("cuda:"):
@@ -116,6 +147,7 @@ def resolve_inference_device(
         candidates = []
         if torch.cuda.is_available():
             candidates.append("cuda")
+        candidates.append(DML_HYBRID_DEVICE)
         candidates.append("cpu")
     else:
         candidates = [req]
@@ -126,8 +158,19 @@ def resolve_inference_device(
         if cand == "cpu":
             chosen = "cpu"
             break
+        if cand == DML_HYBRID_DEVICE:
+            ok, detail = _run_dml_probe()
+            if ok:
+                chosen = DML_HYBRID_DEVICE
+                break
+            if req == DML_HYBRID_DEVICE:
+                msg = f"{DML_HYBRID_DEVICE} probe failed ({detail}); falling back"
+                notes.append(msg)
+                emit(f"[spire-coop-mod-server] {msg}")
+            continue
         try:
-            run_probe(torch, "mps" if cand == HYBRID_DEVICE else cand)
+            probe_target = "mps" if cand == HYBRID_DEVICE else ("cuda" if cand == CUDA_HYBRID_DEVICE else cand)
+            run_probe(torch, probe_target)
             chosen = cand
             break
         except Exception as exc:  # broken driver / unsupported arch / OOM -> next candidate
@@ -145,9 +188,9 @@ def resolve_inference_device(
         if dev_type == "cpu" and dtype == "fp16":
             notes.append("fp16 autocast is not supported on cpu; using fp32")
             dtype = "fp32"
-        elif chosen == HYBRID_DEVICE and dtype != "fp32":
+        elif chosen in (HYBRID_DEVICE, CUDA_HYBRID_DEVICE, DML_HYBRID_DEVICE) and dtype != "fp32":
             # The batch device is cpu, where bf16/fp16 autocast is slow or unsupported.
-            notes.append(f"{dtype} autocast is not supported with {HYBRID_DEVICE}; using fp32")
+            notes.append(f"{dtype} autocast is not supported with {chosen}; using fp32")
             dtype = "fp32"
 
     threads = int(cpu_threads) if cpu_threads is not None and int(cpu_threads) > 0 else default_cpu_threads()

@@ -22,27 +22,20 @@
 ### 联机好友（零配置）
 在 Steam 创意工坊订阅前置 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127)（`>= 3.4.7`）和 **SpireCoop** 即可直接加入房主房间查看实时概率面板，**无需安装 Python 或任何启动器**。
 
-### 房主 / 1 人带 AI 队友（推荐：一行命令或绿色免安装包，自动更新）
+### 房主 / 1 人带 AI 队友（双渠道，零 PowerShell、免装 Python、支持 N 卡/A 卡/核显 GPU 加速）
 
-#### 方式 A：一行命令一键安装并启动（自动找 Steam 游戏目录、自动防工坊双份冲突、自动建桌面快捷方式）
+#### 渠道 1：GitHub 完整绿色版（直接自带运行环境，解压双击即用）
+从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases/latest) 下载对应系统的完整包解压：
+- **Windows**：`SpireCoop-Full-win-x64.zip` → 双击 **`Install-SpireCoop.bat`**（自动装好 Mod、安装本地 DirectML GPU 运行时并注册 `spirecoop://` 自动唤醒协议）
+- **macOS (Apple Silicon)**：`SpireCoop-Full-mac-arm64.zip` → 双击 **`Install-SpireCoop.command`**
 
-- **Windows（PowerShell）**：
-  ```powershell
-  irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex
-  ```
-- **macOS（终端）**：
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash
-  ```
+#### 渠道 2：Steam 创意工坊版（纯托管 Mod，主菜单一键引导下载脚本）
+1. 在创意工坊订阅前置 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 与 **SpireCoop**；
+2. 首次启动游戏进入**主菜单**时，右下角会弹出引导卡片 → 点 **「下载一键安装脚本」** 直接打开浏览器下载轻量脚本包（Windows `SpireCoop-Install-Win.zip` / macOS `SpireCoop-Install-Mac.zip`）；
+3. 解压并**双击** `Install-SpireCoop.bat`（Win）/ `Install-SpireCoop.command`（Mac）→ 全自动下载 GPU 运行时与模型权重并注册 `spirecoop://` 协议；完成后主菜单卡片自动变绿就绪（**无需重启游戏、全程无需打开 PowerShell**）；
+4. **以后每次游玩零操作**：直接进大厅点 **「添加 AI 队友」** 或开 **「AI 代打」**，Mod 自动通过 `spirecoop://start` 静默唤醒本地 GPU 推理引擎并初始化，退出游戏后闲置自动释放显存！
 
-#### 方式 B：绿色免安装包（双击即用，免装 Python）
-从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) 下载对应系统的绿色包解压：
-- **Windows**：`SpireCoop-Launcher-win-x64.zip` → 双击 `Start-SpireCoop.bat`
-- **macOS (Apple Silicon)**：`SpireCoop-Launcher-mac-arm64.zip` → 双击 `Start-SpireCoop.command`
-
-> **以后如何更新（三层自动更新）**：底座（精简 Python + CPU PyTorch + NumPy，~200 MB）**仅首次安装一次**；此后每次双击启动器都会在 <1 秒内自动核对最新 `manifest.json`，有新代码仅静默热更 ~150 KB 的纯 Python 业务包，有新模型权重自动下载校验并清理旧缓存；创意工坊用户的 Mod 由 Steam 自动更新，非工坊用户的本地 Mod 也会自动检查更新。断网或离线游玩可追加 `--offline --checkpoint <本地权重路径>`。
->
-> **性能与 GPU**：Windows 一键安装脚本默认自动检测 `nvidia-smi`——检测到 NVIDIA 显卡（RTX 20/30/40/50 系）时自动通过独立 `uv` 拉起隔离的 **CUDA 12.8 GPU 运行时**（免装系统 Python，单步约 3–5 ms）；无 NVIDIA 显卡（或加 `-Cpu`）以及 macOS 自动使用 ~200 MB 便携 CPU 运行时（单步约 15–25 ms）。若下载了绿色 CPU 压缩包后想升级 GPU 运行时，运行 `install_win.ps1 -Cuda` 即可自动切换。
+> **GPU 加速与三层自动更新**：Windows 默认使用 **ONNX DirectML 混合 GPU 运行时**（~230 MB 单包，RTX 5070 Ti / 40 / 30 N 卡、AMD、Intel 显卡全走 DX12 GPU 加速，实测单步 ~52 ms，且比 2.5 GB PyTorch CUDA 体积小 10 倍！）。底座仅装一次，以后每次启动 <1 秒热更 ~150 KB 业务代码，有新模型自动校验更新并清理旧权重；进阶用户仍可在终端运行 `install_win.ps1 -Cuda` 或 `install_mac.sh`。
 
 #### 游戏内实用操作
 - **自由拖动概率面板**：鼠标左键按住左侧「全局最优 / 建议 / AI 队友」卡片任意位置即可拖动摆放，双击左键或右键单击恢复默认停靠位置。

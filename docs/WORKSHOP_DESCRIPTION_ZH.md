@@ -26,10 +26,10 @@
 [list]
 [*] [b]必须前置 Mod[/b]：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127]BaseLib[/url]（Alchyr，>= 3.4.7）
 [*] [b]联机好友（仅看实时概率）[/b]：只需在创意工坊订阅 BaseLib + SpireCoop 即可，零配置即用。
-[*] [b]房主 / 1 人带 AI 队友（免装 Python，一键安装与自动更新）[/b]：游戏内右上角未连接时会显示「安装/启动 AI 服务」一键复制按钮，也可直接在终端运行以下一行命令（自动检测 Steam 游戏目录、自动下载便携运行时与模型并自动热更新）：
-    — [b]Windows (PowerShell)[/b]：[code]irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex[/code]
-    — [b]macOS (终端)[/b]：[code]curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash[/code]
-    — 或前往 [url=https://github.com/Whale-Dolphin/spire-coop/releases]GitHub Releases[/url] 下载绿色免安装包（Windows 双击 Start-SpireCoop.bat / macOS 双击 Start-SpireCoop.command）。
+[*] [b]房主 / 1 人带 AI 队友（零 PowerShell、免装 Python、支持 GPU 加速与自动初始化）[/b]：
+    — 首次进游戏[b]主菜单[/b]会自动弹出引导卡片，点「下载一键安装脚本」直接打开浏览器下载轻量脚本包（[url=https://github.com/Whale-Dolphin/spire-coop/releases/latest]GitHub Releases[/url]）；
+    — 解压[b]双击[/b] Install-SpireCoop.bat（Win，内置 DirectML 全卡 GPU 加速，支持 N 卡/A 卡/核显）或 Install-SpireCoop.command（macOS）自动完成一次性安装；
+    — 之后每次游玩无需手动开任何启动器，直接进大厅点「添加 AI 队友」或开「AI 代打」即可自动唤醒初始化！
 [/list]
 
 [h2]使用的开源项目与致谢[/h2]

@@ -11,7 +11,9 @@ APP_DATA="${HOME}/Library/Application Support/SpireCoop"
 RUNTIME_DIR="${APP_DATA}/runtime"
 VENV_DIR="${APP_DATA}/venv"
 APP_DIR="${APP_DATA}/app"
+MODELS_DIR="${APP_DATA}/models"
 TOOLS_DIR="${APP_DATA}/tools"
+BUNDLE_DIR="${SPIRECOOP_BUNDLE_DIR:-}"
 
 NO_SHORTCUT=0
 NO_START=0
@@ -27,24 +29,28 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-mkdir -p "${APP_DATA}"
+mkdir -p "${APP_DATA}" "${MODELS_DIR}"
 
-echo "=== SpireCoop macOS Installer (3-Layer Portable Runtime) ==="
+echo "=== SpireCoop macOS Installer (Portable Runtime + Auto-Wake) ==="
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
 MANIFEST_FILE="${TMP_DIR}/manifest.json"
 if ! curl -fsSL --connect-timeout 15 "${MANIFEST_URL}" -o "${MANIFEST_FILE}"; then
-    echo "[SpireCoop] Fetching manifest.json via GitHub Releases API..."
-    API_JSON="${TMP_DIR}/release.json"
-    curl -fsSL "https://api.github.com/repos/Whale-Dolphin/spire-coop/releases/latest" -o "${API_JSON}"
-    M_URL="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a["name"]=="manifest.json"), ""))' "${API_JSON}")"
-    if [[ -z "${M_URL}" ]]; then
-        echo "[SpireCoop] ERROR: No manifest.json found in latest release." >&2
-        exit 1
+    if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/app/manifest.json" ]]; then
+        cp "${BUNDLE_DIR}/app/manifest.json" "${MANIFEST_FILE}"
+    else
+        echo "[SpireCoop] Fetching manifest.json via GitHub Releases API..."
+        API_JSON="${TMP_DIR}/release.json"
+        curl -fsSL "https://api.github.com/repos/Whale-Dolphin/spire-coop/releases/latest" -o "${API_JSON}"
+        M_URL="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a["name"]=="manifest.json"), ""))' "${API_JSON}")"
+        if [[ -z "${M_URL}" ]]; then
+            echo "[SpireCoop] ERROR: No manifest.json found in latest release." >&2
+            exit 1
+        fi
+        curl -fsSL "${M_URL}" -o "${MANIFEST_FILE}"
     fi
-    curl -fsSL "${M_URL}" -o "${MANIFEST_FILE}"
 fi
 
 read_manifest() {
@@ -68,7 +74,7 @@ verify_sha256() {
 VERSION="$(read_manifest version)"
 echo "[SpireCoop] Latest release: v${VERSION}"
 
-# 1. Layer 2: Portable Runtime (installed once)
+# 1. Layer 2: Portable Runtime (from GitHub Full Bundle if present, else download once)
 PY=""
 for cand in "${RUNTIME_DIR}/bin/python3" "${RUNTIME_DIR}/bin/python" "${VENV_DIR}/bin/python3" "${VENV_DIR}/bin/python"; do
     if [[ -x "${cand}" ]]; then
@@ -76,6 +82,13 @@ for cand in "${RUNTIME_DIR}/bin/python3" "${RUNTIME_DIR}/bin/python" "${VENV_DIR
         break
     fi
 done
+
+if [[ -z "${PY}" && -n "${BUNDLE_DIR}" && -x "${BUNDLE_DIR}/runtime/bin/python3" ]]; then
+    echo "[SpireCoop] Installing bundled runtime from Full Bundle -> ${RUNTIME_DIR}..."
+    rm -rf "${RUNTIME_DIR}"
+    cp -a "${BUNDLE_DIR}/runtime" "${RUNTIME_DIR}"
+    PY="${RUNTIME_DIR}/bin/python3"
+fi
 
 ARCH="$(uname -m)"
 if [[ -z "${PY}" && "${ARCH}" == "arm64" ]]; then
@@ -118,43 +131,61 @@ if [[ -z "${PY}" ]]; then
     "${UV}" pip install --python "${PY}" torch "numpy>=1.26"
 fi
 
-# 2. Layer 3: Pure-Python App (~150 KB, auto-updates on launch)
-APP_URL="$(read_manifest app_url)"
-APP_SHA="$(read_manifest app_sha256)"
-if [[ -z "${APP_URL}" ]]; then
-    APP_URL="https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Launcher.zip"
-    APP_SHA=""
-fi
-APP_ZIP="${TMP_DIR}/spirecoop-app.zip"
-echo "[SpireCoop] Downloading Launcher app code (~150 KB)..."
-curl -fsSL "${APP_URL}" -o "${APP_ZIP}"
-verify_sha256 "${APP_ZIP}" "${APP_SHA}"
-
-APP_STAGE="${TMP_DIR}/app_stage"
-mkdir -p "${APP_STAGE}"
-unzip -q "${APP_ZIP}" -d "${APP_STAGE}"
-
-APP_SRC="${APP_STAGE}"
-if [[ ! -f "${APP_SRC}/spirecoop_launcher.py" ]]; then
-    for d in "${APP_STAGE}"/*; do
-        if [[ -d "${d}" && -f "${d}/spirecoop_launcher.py" ]]; then
-            APP_SRC="${d}"
-            break
+# Copy bundled model weights if running from GitHub Full Bundle
+if [[ -n "${BUNDLE_DIR}" && -d "${BUNDLE_DIR}/models" ]]; then
+    for pt in "${BUNDLE_DIR}/models"/*.pt; do
+        if [[ -f "${pt}" && ! -f "${MODELS_DIR}/$(basename "${pt}")" ]]; then
+            cp "${pt}" "${MODELS_DIR}/"
         fi
     done
 fi
-if [[ ! -f "${APP_SRC}/spirecoop_launcher.py" ]]; then
-    echo "[SpireCoop] ERROR: Downloaded app archive missing spirecoop_launcher.py" >&2
-    exit 1
+
+# 2. Layer 3: Pure-Python App (~150 KB, from Full Bundle or auto-downloaded)
+if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/app/spirecoop_launcher.py" ]]; then
+    echo "[SpireCoop] Installing bundled app code -> ${APP_DIR}..."
+    rm -rf "${APP_DIR}"
+    cp -a "${BUNDLE_DIR}/app" "${APP_DIR}"
+    cp "${MANIFEST_FILE}" "${APP_DIR}/manifest.json"
+else
+    APP_URL="$(read_manifest app_url)"
+    APP_SHA="$(read_manifest app_sha256)"
+    if [[ -z "${APP_URL}" ]]; then
+        APP_URL="https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Launcher.zip"
+        APP_SHA=""
+    fi
+    APP_ZIP="${TMP_DIR}/spirecoop-app.zip"
+    echo "[SpireCoop] Downloading Launcher app code (~150 KB)..."
+    curl -fsSL "${APP_URL}" -o "${APP_ZIP}"
+    verify_sha256 "${APP_ZIP}" "${APP_SHA}"
+
+    APP_STAGE="${TMP_DIR}/app_stage"
+    mkdir -p "${APP_STAGE}"
+    unzip -q "${APP_ZIP}" -d "${APP_STAGE}"
+
+    APP_SRC="${APP_STAGE}"
+    if [[ ! -f "${APP_SRC}/spirecoop_launcher.py" ]]; then
+        for d in "${APP_STAGE}"/*; do
+            if [[ -d "${d}" && -f "${d}/spirecoop_launcher.py" ]]; then
+                APP_SRC="${d}"
+                break
+            fi
+        done
+    fi
+    if [[ ! -f "${APP_SRC}/spirecoop_launcher.py" ]]; then
+        echo "[SpireCoop] ERROR: Downloaded app archive missing spirecoop_launcher.py" >&2
+        exit 1
+    fi
+
+    rm -rf "${APP_DIR}"
+    mv "${APP_SRC}" "${APP_DIR}"
+    cp "${MANIFEST_FILE}" "${APP_DIR}/manifest.json"
 fi
 
-rm -rf "${APP_DIR}"
-mv "${APP_SRC}" "${APP_DIR}"
-cp "${MANIFEST_FILE}" "${APP_DIR}/manifest.json"
-
-# 3. Write double-click Start-SpireCoop.command & optional Desktop shortcut
+# 3. Write double-click Start-SpireCoop.command & register spirecoop:// URI handler app bundle
 START_CMD="${APP_DATA}/Start-SpireCoop.command"
-if ! curl -fsSL --connect-timeout 10 "${REPO_RAW_BASE}/scripts/Start-SpireCoop.command" -o "${START_CMD}"; then
+if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/Start-SpireCoop.command" ]]; then
+    cp "${BUNDLE_DIR}/Start-SpireCoop.command" "${START_CMD}"
+elif ! curl -fsSL --connect-timeout 10 "${REPO_RAW_BASE}/scripts/Start-SpireCoop.command" -o "${START_CMD}"; then
     cat > "${START_CMD}" <<'EOF'
 #!/usr/bin/env bash
 APPDATA_ROOT="${HOME}/Library/Application Support/SpireCoop"
@@ -164,6 +195,57 @@ PY="${APPDATA_ROOT}/runtime/bin/python3"
 EOF
 fi
 chmod +x "${START_CMD}"
+
+PROTOCOL_OK="false"
+HELPER_APP="${APP_DATA}/SpireCoopHelper.app"
+mkdir -p "${HELPER_APP}/Contents/MacOS"
+cat > "${HELPER_APP}/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>io.github.whaledolphin.spirecoop.helper</string>
+  <key>CFBundleName</key><string>SpireCoopHelper</string>
+  <key>CFBundleExecutable</key><string>wake</string>
+  <key>LSBackgroundOnly</key><true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>SpireCoop Auto-Wake</string>
+      <key>CFBundleURLSchemes</key>
+      <array><string>spirecoop</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>
+PLIST
+cat > "${HELPER_APP}/Contents/MacOS/wake" <<EOF
+#!/usr/bin/env bash
+nohup "${START_CMD}" --auto-wake >/tmp/spirecoop-autowake.log 2>&1 &
+EOF
+chmod +x "${HELPER_APP}/Contents/MacOS/wake"
+LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [[ -x "${LSREG}" ]]; then
+    "${LSREG}" -f "${HELPER_APP}" >/dev/null 2>&1 && PROTOCOL_OK="true" || true
+fi
+
+/usr/bin/python3 - "${APP_DATA}/installed.json" "${VERSION}" "${PY}" "${APP_DIR}/spirecoop_launcher.py" "${PROTOCOL_OK}" <<'PY'
+import json, sys, time
+out, ver, py_exe, launcher, proto = sys.argv[1:6]
+data = {
+    "schema": 1,
+    "version": ver or "0.1.1",
+    "port": 19042,
+    "device_hint": "auto",
+    "protocol_registered": proto == "true",
+    "python": py_exe,
+    "launcher": launcher,
+    "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}
+with open(out, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+    f.write("\n")
+PY
 
 if [[ ${NO_SHORTCUT} -eq 0 && -d "${HOME}/Desktop" ]]; then
     cp "${START_CMD}" "${HOME}/Desktop/Start-SpireCoop.command"

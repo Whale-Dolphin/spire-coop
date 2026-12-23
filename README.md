@@ -22,27 +22,20 @@
 ### Co-op Friends (Zero Setup)
 Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) (`>= 3.4.7`) and **SpireCoop** on Steam Workshop, then join the host's lobby. **No Python, launcher, or model weights needed.**
 
-### Host / 1P + AI Teammates (Recommended: One-Line Installer or Portable Bundle)
+### Host / 1P + AI Teammates (Two Channels — Zero PowerShell, Zero Python, GPU Accelerated)
 
-#### Option A: One-Line Auto-Installer (auto-detects Steam game folder, avoids Workshop duplicates, creates Desktop shortcut)
+#### Channel 1: GitHub Full Bundle (Self-Contained — Double-Click Ready)
+Download and extract the full bundle from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases/latest):
+- **Windows**: `SpireCoop-Full-win-x64.zip` → double-click **`Install-SpireCoop.bat`** (bundles the DirectML GPU runtime + app code; auto-installs the mod & registers `spirecoop://` auto-wake)
+- **macOS (Apple Silicon)**: `SpireCoop-Full-mac-arm64.zip` → double-click **`Install-SpireCoop.command`**
 
-- **Windows (PowerShell)**:
-  ```powershell
-  irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex
-  ```
-- **macOS (Terminal)**:
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash
-  ```
+#### Channel 2: Steam Workshop (Pure Managed Mod — Guided Main-Menu Setup)
+1. Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) and **SpireCoop** on Steam Workshop.
+2. On first launch, the **Main Menu** shows a setup card → click **"Download Installer Script"** to open the browser download (`SpireCoop-Install-Win.zip` / `SpireCoop-Install-Mac.zip` — no PowerShell needed).
+3. Extract and **double-click** `Install-SpireCoop.bat` (Win) or `Install-SpireCoop.command` (macOS) → installs the ~230 MB DirectML GPU runtime + weights and registers `spirecoop://start`. The main-menu badge turns green automatically with no game restart.
+4. **Zero manual startup afterward**: simply click **"Add AI partner"** in the lobby or enable **Autoplay** in-game — `SpireCoop` silently wakes and initializes the local GPU engine via `spirecoop://start` (zero `Process.Start`, 100% Workshop compliant) and releases VRAM automatically when idle.
 
-#### Option B: Double-Click Portable Bundle (zero system Python required)
-Download and extract the bundle for your platform from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases):
-- **Windows**: `SpireCoop-Launcher-win-x64.zip` → double-click `Start-SpireCoop.bat`
-- **macOS (Apple Silicon)**: `SpireCoop-Launcher-mac-arm64.zip` → double-click `Start-SpireCoop.command`
-
-> **How Updates Work (3-Layer Auto-Updater)**: The stripped portable Python + CPU PyTorch + NumPy runtime (~200 MB) is installed **once**. Every subsequent launch checks `manifest.json` in <1 s: app code updates download only ~150 KB (`spirecoop-app.zip`) with SHA-256 verification and atomic swap; new model weights auto-download and prune stale caches; Workshop mods auto-update via Steam while non-Workshop local mods auto-update in place. Pass `--offline --checkpoint <path>` for offline runs.
->
-> **CPU vs. NVIDIA CUDA**: The Windows one-line installer automatically detects NVIDIA GPUs via `nvidia-smi` and installs an isolated **CUDA 12.8 GPU runtime** (RTX 20/30/40/50, ~3–5 ms/step, zero system Python needed). Hosts without an NVIDIA GPU (or passing `-Cpu`) and macOS automatically use the ~200 MB portable CPU runtime (~15–25 ms/step). If you started from the portable CPU zip and want to switch to CUDA 12.8 later, run `install_win.ps1 -Cuda`.
+> **GPU Acceleration & 3-Layer Auto-Updates**: Windows ships with the **ONNX DirectML Hybrid GPU Runtime** (~230 MB total; accelerates the 6-layer Transformer on NVIDIA RTX 20/30/40/50, AMD Radeon, and Intel GPUs in ~52 ms/step with zero 2.5 GB CUDA download). The runtime is installed once; future launches check `manifest.json` in <1 s and atomically hot-update ~150 KB app code or new weights. Power users can also run `install_win.ps1 -Cuda` or `install_mac.sh` from a terminal.
 
 #### In-Game Tips
 - **Draggable HUD Panel**: Left-drag anywhere on the Global / Advice / AI teammates card to reposition it; double-click or right-click to snap back to default.

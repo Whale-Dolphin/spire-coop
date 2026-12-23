@@ -26,10 +26,10 @@
 [list]
 [*] [b]Required Workshop Dependency[/b]: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127]BaseLib[/url] by Alchyr (>= 3.4.7)
 [*] [b]Co-op Friends (view live probabilities)[/b]: Subscribe to BaseLib + SpireCoop only — ready out of the box.
-[*] [b]Host / 1P + AI Teammates (No Python Required — One-Line Setup & Auto-Updates)[/b]: Click the in-game "Setup AI Launcher" button to copy the command, or run one line in your terminal (auto-detects Steam, downloads the self-contained portable runtime & model weights, and auto-updates on launch):
-    — [b]Windows (PowerShell)[/b]: [code]irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex[/code]
-    — [b]macOS (Terminal)[/b]: [code]curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash[/code]
-    — Or download the portable double-click zip from [url=https://github.com/Whale-Dolphin/spire-coop/releases]GitHub Releases[/url] (Start-SpireCoop.bat on Windows / Start-SpireCoop.command on macOS).
+[*] [b]Host / 1P + AI Teammates (Zero PowerShell, No Python, GPU Accelerated Auto-Init)[/b]:
+    — On first launch, the in-game [b]Main Menu[/b] shows a setup card: click "Download Installer Script" to open [url=https://github.com/Whale-Dolphin/spire-coop/releases/latest]GitHub Releases[/url] directly in your browser;
+    — Extract and [b]double-click[/b] Install-SpireCoop.bat (Windows, DirectML GPU acceleration for NVIDIA/AMD/Intel) or Install-SpireCoop.command (macOS) for one-time setup;
+    — On every future launch, simply click "Add AI partner" in the lobby or enable Autoplay — SpireCoop wakes and initializes the local GPU engine automatically!
 [/list]
 
 [h2]Open-Source Projects Used & Attribution[/h2]

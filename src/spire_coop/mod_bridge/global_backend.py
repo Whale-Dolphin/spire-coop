@@ -246,6 +246,7 @@ class GlobalB2PolicyBackend:
         self.cache_hits = 0
         self.model_format = GLOBAL_B2_FORMAT
         self.device = device.device
+        self.device_label = device.display_label
         self.dtype = device.dtype
         self.vocab_hash = int(vocab_hash)
         self.catalog_hash = int(catalog_hash)
@@ -334,6 +335,10 @@ class GlobalB2PolicyBackend:
         net.load_state_dict(sd, strict=True)
         net.to(torch.device(device.torch_device))
         place_trunk_on_device(net, device)
+        if device.is_dml_hybrid:
+            from spire_coop.mod_bridge.dml_trunk import OnnxDirectMLTrunk
+
+            net.external_trunk = OnnxDirectMLTrunk.from_student(net, cache_dir=ckpt.parent)
         net.eval()
         if device.autocast_enabled:
             set_model_amp_dtype(net, device.dtype)

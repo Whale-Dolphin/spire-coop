@@ -109,7 +109,15 @@ internal sealed class SimToolbar
     private Label? _footerInfo;
     private Label? _popHint;
     private readonly Dictionary<MentorMode, Button> _modeButtons = new();
+    private Label? _modeCaption;
     private Label? _viewCaption;
+    private Label? _decisionCaption;
+    private Label? _autoplayCaption;
+    private Label? _speedCaption;
+    private Label? _moreCaption;
+    private MenuButton? _rewindMenu;
+    private MenuButton? _panelsMenu;
+    private string _builtLang = "";
     private HBoxContainer? _viewRow;
     private readonly Dictionary<MpAdviceView, Button> _viewButtons = new();
     private Button? _peek;
@@ -397,10 +405,10 @@ internal sealed class SimToolbar
         row.AddChild(_stop);
 
 #if SPIRE_MP_M1
-        _setupLauncher = SimUiKit.MakeButton(L10n.T("Setup AI Launcher"),
-            L10n.T("Local AI Launcher is not running (host only). Click to copy the one-line setup command to your clipboard."),
-            CopyLauncherSetupCommand, SetHint);
-        SimUiKit.SetLit(_setupLauncher, CoachColor);
+        _setupLauncher = SimUiKit.MakeButton(L10n.T("Download AI Installer"),
+            L10n.T("Local AI engine is not running (host only). Click to start it or download the double-click installer script."),
+            OnSetupLauncherPressed, SetHint);
+        SimUiKit.SetLit(_setupLauncher, SpireCoopTheme.Gold);
         _setupLauncher.Visible = false;
         row.AddChild(_setupLauncher);
 #endif
@@ -438,23 +446,18 @@ internal sealed class SimToolbar
             CustomMinimumSize = new Vector2(PopoverMinWidth, 0f),
             Visible = false,
         };
-        StyleBoxFlat style = SimUiKit.PanelStyle();
-        style.BgColor = new Color(0.05f, 0.06f, 0.08f, 0.94f);
-        style.ContentMarginLeft = 12f;
-        style.ContentMarginRight = 12f;
-        style.ContentMarginTop = 10f;
-        style.ContentMarginBottom = 10f;
-        popover.AddThemeStyleboxOverride("panel", style);
+        popover.AddThemeStyleboxOverride("panel", SpireCoopTheme.PopoverStyle());
 
         var body = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         body.AddThemeConstantOverride("separation", 8);
 
         // Header: name + version + what the advisor is doing (one line), then
         // the mode in a sentence, which stays put while the advisor thinks.
-        _headerTitle = SimUiKit.SmallLabel(MentorBadge.Name, Colors.White, 16);
+        _headerTitle = SimUiKit.SmallLabel(MentorBadge.Name, SpireCoopTheme.Gold, 16);
         body.AddChild(_headerTitle);
-        _headerStatus = WrapLabel(new Color(0.85f, 0.88f, 0.95f), 14);
+        _headerStatus = WrapLabel(SpireCoopTheme.TextPrimary, 14);
         body.AddChild(_headerStatus);
+        body.AddChild(SpireCoopTheme.MakeDivider());
 
         // The lines that come and go -- the note, the last advice, the hover
         // hint -- sit on the far side of the controls from the badge
@@ -483,7 +486,7 @@ internal sealed class SimToolbar
             _modeButtons[m] = segment;
             mode.AddChild(segment);
         }
-        AddSection(grid, L10n.T("Mode  F8"), mode);
+        _modeCaption = AddSection(grid, L10n.T("Mode  F8"), mode);
 
         // Multiplayer view switch: hidden in solo runs. With AI teammates:
         // AI only | AI + me | everyone; all-human co-op: my view | everyone.
@@ -509,7 +512,7 @@ internal sealed class SimToolbar
             () => SimActions.AiOnce("The Let AI pick button"), SetHint);
         decision.AddChild(_peek);
         decision.AddChild(_aiOnce);
-        AddSection(grid, L10n.T("This decision"), decision);
+        _decisionCaption = AddSection(grid, L10n.T("This decision"), decision);
 
         HBoxContainer autoplay = Cell(4);
         _autobattle = SimUiKit.MakeButton(L10n.T("Autobattle  Shift+F7"),
@@ -520,7 +523,7 @@ internal sealed class SimToolbar
             () => SimActions.ToggleAutoplay("The AI plays button"), SetHint);
         autoplay.AddChild(_autobattle);
         autoplay.AddChild(_aiAuto);
-        AddSection(grid, L10n.T("Autoplay"), autoplay);
+        _autoplayCaption = AddSection(grid, L10n.T("Autoplay"), autoplay);
 
         HBoxContainer speed = Cell(4);
         speed.AddChild(SimUiKit.MakeButton("−", L10n.T("Game speed down: 8x, 6x, 4x, 3x, 2x, 1x (F9)"),
@@ -535,23 +538,20 @@ internal sealed class SimToolbar
         Label speedKeys = SimUiKit.Caption("F9 / F10");
         speedKeys.VerticalAlignment = VerticalAlignment.Center;
         speed.AddChild(speedKeys);
-        AddSection(grid, L10n.T("Speed"), speed);
+        _speedCaption = AddSection(grid, L10n.T("Speed"), speed);
 
-        // The one-shot verbs, grouped by job into three dropdowns (the
-        // workbench's top bar shape). Rewind: the game saves at room entry
-        // and post-combat, so those are the room-level targets (SimSnapshots);
-        // the turn undo replays the game's own combat tape on top of the
-        // room-entry save (SimCombatUndo).
+        // The one-shot verbs, grouped by job into dropdowns.
         _moreRow = Cell(4);
-        AddMenu(SimUiKit.MakeMenuButton(L10n.T("Rewind"),
+        _rewindMenu = SimUiKit.MakeMenuButton(L10n.T("Rewind"),
             L10n.T("⟲ Turn (Ctrl+Z): undo to the start of this combat turn · ⟲ Room (Ctrl+Shift+Z): restart this room (same seed) · ⟲⟲ Back: one room further back"),
             new SimUiKit.MenuEntry[]
             {
                 new(L10n.T("⟲ Turn  (Ctrl+Z)"), L10n.T("Undo to the start of the current combat turn (replays the game's combat tape)"), SimActions.UndoTurn),
                 new(L10n.T("⟲ Room  (Ctrl+Shift+Z)"), L10n.T("Rewind to the start of the current room (same seed, exact state)"), SimActions.RestartRoom),
                 new(L10n.T("⟲⟲ Back one room"), L10n.T("Rewind one room further back"), SimActions.BackOneRoom),
-            }, SetHint));
-        AddMenu(SimUiKit.MakeMenuButton(L10n.T("Panels"),
+            }, SetHint);
+        AddMenu(_rewindMenu);
+        _panelsMenu = SimUiKit.MakeMenuButton(L10n.T("Panels"),
             L10n.T("Hide all (Ctrl+H) · Log (Ctrl+L) · HUD (F4) · Help (F1) · Settings (works mid-run) · Report a bug (Ctrl+Shift+B)"),
             (SimUiKit.MenuEntry[])
             [
@@ -561,11 +561,14 @@ internal sealed class SimToolbar
                 new(L10n.T("Help  (F1)"), L10n.T("What everything does (F1)"), SimActions.ToggleHelp),
                 new(L10n.T("Settings"), L10n.T("Mod settings -- works mid-run (the main-menu page is run-locked)"), SimSettingsPanel.Instance.Toggle),
 #if SPIRE_MP_M1
+                new(L10n.T("Download AI Installer"), L10n.T("Open the SpireCoop download page to get the double-click installer script"), OpenLauncherDownload),
                 new(L10n.T("Copy AI Launcher setup"), L10n.T("Copy the one-line Windows/macOS installer command (or Releases URL) for the local AI Launcher"), CopyLauncherSetupCommand),
 #endif
                 new(L10n.T("Report a bug  (Ctrl+Shift+B)"), L10n.T("Send this position and the logs to the developers, with a note on what went wrong"), SimActions.ReportBug),
-            ], SetHint));
-        AddSection(grid, L10n.T("More"), _moreRow);
+            ], SetHint);
+        AddMenu(_panelsMenu);
+        _moreCaption = AddSection(grid, L10n.T("More"), _moreRow);
+        _builtLang = L10n.Lang;
 
         body.AddChild(grid);
 
@@ -682,6 +685,29 @@ internal sealed class SimToolbar
     }
 
 #if SPIRE_MP_M1
+    private void OnSetupLauncherPressed()
+    {
+        if (SimMpM1Runtime.IsLauncherInstalled)
+        {
+            if (SimMpM1Runtime.TryAutoWakeLauncher("toolbar_start_button", force: true))
+            {
+                string msg = L10n.T("Initializing local SpireCoop AI engine…");
+                SetNote(msg);
+                SimActionLog.Note(msg);
+            }
+            return;
+        }
+        OpenLauncherDownload();
+    }
+
+    private void OpenLauncherDownload()
+    {
+        SimMpM1Runtime.OpenLauncherDownloadPage();
+        string msg = L10n.T("Opened SpireCoop download page! Download and double-click the install script — the game connects automatically once installed.");
+        SetNote(msg);
+        SimActionLog.Note(msg);
+    }
+
     private void CopyLauncherSetupCommand()
     {
         try
@@ -704,6 +730,62 @@ internal sealed class SimToolbar
         }
     }
 #endif
+
+    private void SyncStaticLabelsForLanguage()
+    {
+        string lang = L10n.Lang;
+        if (_builtLang == lang)
+        {
+            return;
+        }
+        _builtLang = lang;
+        SetText(_modeCaption, L10n.T("Mode  F8"));
+        SetText(_viewCaption, L10n.T("View"));
+        SetText(_decisionCaption, L10n.T("This decision"));
+        SetText(_autoplayCaption, L10n.T("Autoplay"));
+        SetText(_speedCaption, L10n.T("Speed"));
+        SetText(_moreCaption, L10n.T("More"));
+        SetText(_peek, L10n.T("Peek  F5"));
+        SetText(_aiOnce, L10n.T("Let AI pick  F6"));
+
+        if (_rewindMenu != null && GodotObject.IsInstanceValid(_rewindMenu))
+        {
+            _rewindMenu.Text = L10n.T("Rewind") + " ▾";
+            PopupMenu rp = _rewindMenu.GetPopup();
+            string[] rLabels =
+            {
+                L10n.T("⟲ Turn  (Ctrl+Z)"),
+                L10n.T("⟲ Room  (Ctrl+Shift+Z)"),
+                L10n.T("⟲⟲ Back one room"),
+            };
+            for (int i = 0; i < rLabels.Length && i < rp.ItemCount; i++)
+            {
+                rp.SetItemText(i, rLabels[i]);
+            }
+        }
+        if (_panelsMenu != null && GodotObject.IsInstanceValid(_panelsMenu))
+        {
+            _panelsMenu.Text = L10n.T("Panels") + " ▾";
+            PopupMenu pp = _panelsMenu.GetPopup();
+            string[] pLabels =
+            {
+                L10n.T("Hide all  (Ctrl+H)"),
+                L10n.T("Log  (Ctrl+L)"),
+                L10n.T("HUD  (F4)"),
+                L10n.T("Help  (F1)"),
+                L10n.T("Settings"),
+#if SPIRE_MP_M1
+                L10n.T("Download AI Installer"),
+                L10n.T("Copy AI Launcher setup"),
+#endif
+                L10n.T("Report a bug  (Ctrl+Shift+B)"),
+            };
+            for (int i = 0; i < pLabels.Length && i < pp.ItemCount; i++)
+            {
+                pp.SetItemText(i, pLabels[i]);
+            }
+        }
+    }
 
     private void SetExpanded(bool open)
     {
@@ -886,6 +968,7 @@ internal sealed class SimToolbar
         {
             return;
         }
+        SyncStaticLabelsForLanguage();
         BadgeState s = State();
         bool hidden = SimUiHide.Hidden;
         bool aiPlaying = AiPlaying(s);
@@ -893,12 +976,21 @@ internal sealed class SimToolbar
         if (Valid(_badge))
         {
             string arrow = hidden ? "" : _expanded ? "▾ " : "▸ ";
+            string statusDot = "";
+#if SPIRE_MP_M1
+            if (MpTeamView.IsMultiplayer && SimMpM1Runtime.Enabled && !SimActions.HostSyncOnly)
+            {
+                statusDot = SimMpM1Runtime.IsReady
+                    ? "● "
+                    : SimMpM1Runtime.IsAutoWakePending ? "◐ " : "○ ";
+            }
+#endif
             string badgeText = MentorBadge.Text(s, _dotFrame, SpireMentorModConfig.ReduceEffects);
             if (!hidden && MpTeamView.IsMultiplayer && s.Mode != MentorMode.Off && !aiPlaying)
             {
                 badgeText += $" · {MpAdviceViews.Describe(MpTeamView.CurrentView)}";
             }
-            SetText(_badge!, arrow + badgeText);
+            SetText(_badge!, arrow + statusDot + badgeText);
             Color accent = aiPlaying ? AiColor : ModeColor(s.Mode);
             if (_badgeAccent != accent)
             {
@@ -928,6 +1020,27 @@ internal sealed class SimToolbar
                 && !SimActions.HostSyncOnly
                 && s.Mode != MentorMode.Off;
             SetVisible(_setupLauncher!, needLauncher);
+            if (needLauncher)
+            {
+                if (SimMpM1Runtime.IsAutoWakePending)
+                {
+                    SetText(_setupLauncher!, L10n.T("◐ Initializing AI…"));
+                    SetDisabled(_setupLauncher, true);
+                    Lit(_setupLauncher!, SpireCoopTheme.Amber);
+                }
+                else if (SimMpM1Runtime.IsLauncherInstalled)
+                {
+                    SetText(_setupLauncher!, L10n.T("▶ Start AI Engine"));
+                    SetDisabled(_setupLauncher, false);
+                    Lit(_setupLauncher!, SpireCoopTheme.Cyan);
+                }
+                else
+                {
+                    SetText(_setupLauncher!, L10n.T("↓ Download AI Installer"));
+                    SetDisabled(_setupLauncher, false);
+                    Lit(_setupLauncher!, SpireCoopTheme.Gold);
+                }
+            }
         }
 #endif
         if (Valid(_aiFrame))
@@ -957,7 +1070,18 @@ internal sealed class SimToolbar
     {
         SimMode mode = SimRuntime.Mode;
         string? activity = MentorBadge.Activity(s, _dotFrame, SpireMentorModConfig.ReduceEffects);
-        SetText(_headerTitle, $"{MentorBadge.Name} {MainFile.ModVersion}" + (activity == null ? "" : $" · {activity}"));
+        string titleLine = $"✦ {MentorBadge.Name} {MainFile.ModVersion}";
+#if SPIRE_MP_M1
+        if (MpTeamView.IsMultiplayer && SimMpM1Runtime.IsReady && !string.IsNullOrEmpty(SimMpM1Runtime.ConnectedDeviceLabel))
+        {
+            titleLine += $" · {SimMpM1Runtime.ConnectedDeviceLabel}";
+        }
+#endif
+        if (activity != null)
+        {
+            titleLine += $" · {activity}";
+        }
+        SetText(_headerTitle, titleLine);
         SetText(_headerStatus, MentorBadge.Status(s));
 
         foreach ((MentorMode m, Button button) in _modeButtons)

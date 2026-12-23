@@ -84,3 +84,34 @@ def test_cpu_fp16_is_downgraded_and_bad_values_rejected() -> None:
 def test_real_probe_runs_on_cpu() -> None:
     info = resolve_inference_device("cpu", "auto", 1)
     assert info.describe() == "device=cpu dtype=fp32 cpu_threads=1"
+
+
+def test_auto_picks_dml_hybrid_when_cuda_unavailable_and_dml_ready() -> None:
+    info = resolve_inference_device(
+        "auto",
+        "auto",
+        None,
+        torch_module=_fake_torch(False),
+        probe=_ok,
+        dml_probe=lambda: (True, "DirectML GPU (DX12)"),
+    )
+    assert info.device == "dml-hybrid"
+    assert info.is_dml_hybrid
+    assert info.torch_device == "cpu"
+    assert info.trunk_device is None
+    assert info.dtype == "fp32"
+    assert info.display_label == "DirectML GPU"
+
+
+def test_broken_dml_hybrid_falls_back_to_cpu() -> None:
+    logs: list[str] = []
+    info = resolve_inference_device(
+        "dml-hybrid",
+        "auto",
+        None,
+        torch_module=_fake_torch(False),
+        probe=_ok,
+        dml_probe=lambda: (False, "no DX12 adapter"),
+        log=logs.append,
+    )
+    assert info.device == "cpu" and "dml-hybrid probe failed" in info.note and logs

@@ -49,6 +49,8 @@ public sealed class HelloAckMessage
     [JsonPropertyName("device")] public string Device { get; set; } = "cpu";
     /// <summary>Server backend scores the whole team's actions; absent (false) on older servers.</summary>
     [JsonPropertyName("global_actions")] public bool GlobalActions { get; set; }
+    /// <summary>Optional human-friendly device label (e.g. "DirectML GPU", "CUDA GPU", "CPU").</summary>
+    [JsonPropertyName("device_label")] public string DeviceLabel { get; set; } = "";
     /// <summary>Optional launcher/server version for update compatibility checks.</summary>
     [JsonPropertyName("launcher_version")] public string LauncherVersion { get; set; } = "";
     /// <summary>Optional minimum mod version required by this server.</summary>

@@ -24,32 +24,25 @@ namespace SpireMentor;
 
 internal static class SimUiKit
 {
-    /// <summary>The mod's standard translucent panel (HUD chip/panel look).</summary>
-    public static StyleBoxFlat PanelStyle() => new()
-    {
-        BgColor = new Color(0f, 0f, 0f, 0.65f),
-        CornerRadiusTopLeft = 6,
-        CornerRadiusTopRight = 6,
-        CornerRadiusBottomLeft = 6,
-        CornerRadiusBottomRight = 6,
-        ContentMarginLeft = 10f,
-        ContentMarginRight = 10f,
-        ContentMarginTop = 6f,
-        ContentMarginBottom = 6f,
-    };
+    /// <summary>The mod's elevated dark-arcane panel (SpireCoopTheme).</summary>
+    public static StyleBoxFlat PanelStyle() => SpireCoopTheme.HudCardStyle();
 
-    private static StyleBoxFlat ButtonStyle(Color bg) => new()
+    private static StyleBoxFlat ButtonStyle(Color bg)
     {
-        BgColor = bg,
-        CornerRadiusTopLeft = 4,
-        CornerRadiusTopRight = 4,
-        CornerRadiusBottomLeft = 4,
-        CornerRadiusBottomRight = 4,
-        ContentMarginLeft = 8f,
-        ContentMarginRight = 8f,
-        ContentMarginTop = 3f,
-        ContentMarginBottom = 3f,
-    };
+        var style = new StyleBoxFlat
+        {
+            BgColor = bg,
+            BorderColor = SpireCoopTheme.SubtleBorder,
+            ContentMarginLeft = 9f,
+            ContentMarginRight = 9f,
+            ContentMarginTop = 4f,
+            ContentMarginBottom = 4f,
+            AntiAliasing = true,
+        };
+        style.SetBorderWidthAll(1);
+        style.SetCornerRadiusAll(6);
+        return style;
+    }
 
     /// <summary>
     /// A toolbar-sized button following the input-safety contract. The click
@@ -145,16 +138,22 @@ internal static class SimUiKit
         button.AddThemeStyleboxOverride("pressed", ButtonStyle(new Color(a.R * 0.45f, a.G * 0.45f, a.B * 0.45f, 0.98f), a));
     }
 
-    /// <summary>The Spire Mentor badge's look: dark, with a thick left edge
-    /// and a thin outline in the mode's colour, so the mode reads at a glance
-    /// even out of the corner of an eye.</summary>
+    /// <summary>The SpireCoop badge's look: obsidian-slate pill with a luminous left accent edge
+    /// and soft drop shadow so the mode reads at a glance.</summary>
     public static StyleBoxFlat BadgeStyle(Color accent, bool hover)
     {
-        StyleBoxFlat style = ButtonStyle(hover ? new Color(0.20f, 0.23f, 0.30f, 0.96f) : new Color(0.08f, 0.09f, 0.12f, 0.92f), accent);
-        style.BorderWidthLeft = 6;
+        StyleBoxFlat style = ButtonStyle(
+            hover ? new Color(0.14f, 0.18f, 0.27f, 0.96f) : new Color(0.06f, 0.08f, 0.13f, 0.92f),
+            new Color(accent.R, accent.G, accent.B, hover ? 0.95f : 0.72f));
+        style.BorderWidthLeft = 5;
         style.ContentMarginLeft = 10f;
-        style.ContentMarginTop = 4f;
-        style.ContentMarginBottom = 4f;
+        style.ContentMarginRight = 10f;
+        style.ContentMarginTop = 5f;
+        style.ContentMarginBottom = 5f;
+        style.ShadowColor = new Color(0f, 0f, 0f, 0.42f);
+        style.ShadowSize = 6;
+        style.ShadowOffset = new Vector2(0f, 2f);
+        style.SetCornerRadiusAll(8);
         return style;
     }
 
@@ -169,9 +168,9 @@ internal static class SimUiKit
         return style;
     }
 
-    /// <summary>A small grey section caption (click-through).</summary>
+    /// <summary>A refined slate section caption (click-through).</summary>
     public static Label Caption(string text) =>
-        SmallLabel(text, new Color(0.62f, 0.66f, 0.74f), 13);
+        SmallLabel(text, SpireCoopTheme.TextMuted, 13);
 
     /// <summary>The strip's button look + the input-safety flags, shared by
     /// plain buttons and menu triggers.</summary>
@@ -186,9 +185,9 @@ internal static class SimUiKit
 
     private static void ApplyButtonColors(Button button)
     {
-        button.AddThemeStyleboxOverride("normal", ButtonStyle(new Color(0.15f, 0.17f, 0.22f, 0.9f)));
-        button.AddThemeStyleboxOverride("hover", ButtonStyle(new Color(0.25f, 0.30f, 0.40f, 0.95f)));
-        button.AddThemeStyleboxOverride("pressed", ButtonStyle(new Color(0.10f, 0.12f, 0.16f, 0.95f)));
+        button.AddThemeStyleboxOverride("normal", ButtonStyle(new Color(0.11f, 0.14f, 0.21f, 0.92f)));
+        button.AddThemeStyleboxOverride("hover", ButtonStyle(new Color(0.19f, 0.24f, 0.35f, 0.96f), SpireCoopTheme.GoldBorder));
+        button.AddThemeStyleboxOverride("pressed", ButtonStyle(new Color(0.08f, 0.10f, 0.15f, 0.96f)));
     }
 
     private static void StyleToolbarText(Button button)

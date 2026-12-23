@@ -361,9 +361,11 @@ class SpireToE2EStudent(nn.Module):
         self.blocks = nn.ModuleList(
             Block(d, self.cfg.n_heads, self.cfg.ffn) for _ in range(self.cfg.n_layers)
         )
-        # Inference-only split placement (mod server `--device mps-hybrid`): when set, `self.blocks` live on
-        # this device while the front-end and heads stay on the batch device. None = everything on one device.
+        # Inference-only split placement (mod server `--device mps-hybrid` / `dml-hybrid`):
+        # when `external_trunk` is set, it runs `blocks` + `norm` on an external accelerator
+        # (e.g. ONNX DirectML GPU); otherwise `trunk_device` moves `blocks` to another torch device.
         self.trunk_device: torch.device | None = None
+        self.external_trunk: Any = None
         self.norm = nn.RMSNorm(d)
         self.kind = nn.Embedding(self.cfg.n_kind, d)
         self.head_combat = PolicyHead(d, self.cfg.head_hidden)
@@ -713,11 +715,15 @@ class SpireToE2EStudent(nn.Module):
         BT = B * T
         keep = tr_mask[:, None, None, :]
 
-        x, keep = self.to_trunk_device(x_tr, keep)
-        for blk in self.blocks:
-            x = blk(x, keep)
-        x = x.to(x_tr.device)
-        h_tr = self.norm(x)
+        if self.external_trunk is not None:
+            h_tr = self.external_trunk(x_tr, tr_mask)
+            x = h_tr
+        else:
+            x, keep = self.to_trunk_device(x_tr, keep)
+            for blk in self.blocks:
+                x = blk(x, keep)
+            x = x.to(x_tr.device)
+            h_tr = self.norm(x)
 
         post_global: Tensor | None = enc["post_global"]
         h_tok_out = h_tr[:, :T]

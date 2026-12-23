@@ -72,16 +72,47 @@ internal static class SimActions
 
     /// <summary>AI takes this one decision (F6 / toolbar).</summary>
     public static void AiOnce(string surface) =>
-        RequireOwnAdvisor(surface, () => SimAdvisor.Instance.ExecuteBestOnce());
+        RequireOwnAdvisor(surface, () =>
+        {
+            WakeLocalMpEngineIfNeeded("ai_once");
+            SimAdvisor.Instance.ExecuteBestOnce();
+        });
 
     /// <summary>AI plays until stopped (F7 / toolbar), toggled.</summary>
     public static void ToggleAutoplay(string surface) =>
-        RequireOwnAdvisor(surface, () => SimAdvisor.Instance.ToggleAutoPlay());
+        RequireOwnAdvisor(surface, () =>
+        {
+            if (!SimRuntime.AdvisorAutoplayArmed)
+            {
+                WakeLocalMpEngineIfNeeded("toggle_autoplay");
+            }
+            SimAdvisor.Instance.ToggleAutoPlay();
+        });
 
     /// <summary>Autobattle (Shift+F7 / toolbar), toggled: the AI plays the
     /// fights, you make every run-level decision (Autobattle.cs).</summary>
     public static void ToggleAutobattle(string surface) =>
-        RequireOwnAdvisor(surface, () => SimAdvisor.Instance.ToggleAutobattle());
+        RequireOwnAdvisor(surface, () =>
+        {
+            if (!SimAdvisor.Instance.AutobattleOn)
+            {
+                WakeLocalMpEngineIfNeeded("toggle_autobattle");
+            }
+            SimAdvisor.Instance.ToggleAutobattle();
+        });
+
+    private static void WakeLocalMpEngineIfNeeded(string reason)
+    {
+#if SPIRE_MP_M1
+        if (SimMp.IsMultiplayer && !HostSyncOnly && !SimMpM1Runtime.IsConnected)
+        {
+            if (SimMpM1Runtime.TryAutoWakeLauncher(reason))
+            {
+                SimToolbar.Instance.SetNote(L10n.T("Initializing local SpireCoop AI engine…"));
+            }
+        }
+#endif
+    }
 
     /// <summary>A co-op friend whose advice comes from the host (Host Sync): show
     /// only. The host's card / target indices can trail this screen by a step, so
@@ -191,10 +222,12 @@ internal static class SimActions
         }
         else if (p.ArmAutoplay && !SimRuntime.AdvisorAutoplayArmed)
         {
+            WakeLocalMpEngineIfNeeded("mode_ai_plays");
             SimAdvisor.Instance.ToggleAutoPlay();
         }
         else if (p.Mode == SimModeLite.Advisor)
         {
+            WakeLocalMpEngineIfNeeded("mode_advisor");
             SimActionLog.Note(p.Style == AdviceStyle.Coach
                 ? L10n.T("Coach: nothing shows before you act -- F5 peeks at the AI's next pick.")
                 : L10n.T("Hints: the AI's opinion shows while you decide."));

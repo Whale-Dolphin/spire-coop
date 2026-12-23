@@ -18,36 +18,27 @@
 
 ---
 
-## 二、房主 / 1 人带 AI 队友（推荐：一键安装或绿色免安装包）
+## 二、房主 / 1 人带 AI 队友（零 PowerShell，鼠标双击安装 + 自动唤醒 GPU 加速）
 
-### 方式 A：终端一行命令（最省心，Win / macOS 通用）
-- **Windows（按 Win+X 打开 PowerShell / 终端，粘贴回车）**：
-  ```powershell
-  irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex
-  ```
-- **macOS（打开「终端」，粘贴回车）**：
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash
-  ```
+### 渠道 1：从 Steam 创意工坊订阅 Mod（推荐普通玩家）
+1. 订阅前置 **BaseLib** 与 **SpireCoop** 后启动《杀戮尖塔 2》；
+2. 首次进入**主菜单**时右下角会直接弹出引导卡片，点击 **「下载一键安装脚本」** 打开浏览器下载 `SpireCoop-Install-Win.zip`（macOS 为 `SpireCoop-Install-Mac.zip`）；
+3. 解压后**双击** `Install-SpireCoop.bat`（macOS 双击 `Install-SpireCoop.command`），脚本自动完成：
+   - 拉取 ~230 MB 便携 **DirectML GPU 混合运行时**（支持 NVIDIA RTX 20/30/40/50 含 5070 Ti、AMD、Intel 显卡 DX12 GPU 加速，无需下载 2.5 GB CUDA 库，不污染系统环境）；
+   - 下载并 SHA-256 校验模型权重（`global-b2-bf16.pt`）；
+   - 注册 **`spirecoop://` 自动唤醒协议**（免管理员权限）并立刻启动服务，游戏主菜单卡片 2 秒内自动变绿 **「SpireCoop AI 已就绪 · DirectML GPU」**（无需重启游戏！）；
+4. **以后每次游玩不用开任何黑框**：直接进大厅点 **「添加 AI 队友」** 或开 **「AI 代打」**，Mod 会自动静默唤醒并初始化本地 GPU 引擎，退游戏后闲置自动释放显存。
 
-脚本会自动完成全部步骤：
-1. 自动扫描 Steam 全部盘符定位《杀戮尖塔 2》（若检测到已订阅创意工坊版 `SpireCoop` 则自动跳过本地安装以防双份冲突；未订阅则自动下载并校验安装到 `mods/SpireCoop/`，顺手检查 `BaseLib` 与旧版 `Spire Mentor` 冲突）；
-2. **自动选对显卡运行时（免装系统 Python，不污染系统环境）**：
-   - Windows 检测到 NVIDIA 显卡（RTX 20/30/40/50 系）→ 自动通过独立 `uv` 在 `%LOCALAPPDATA%\SpireCoop\venv` 安装隔离的 **CUDA 12.8 GPU 运行时**（单步约 3–5 ms）；
-   - 无 NVIDIA 显卡（或加 `-Cpu` 参数）以及 macOS → 自动下载 ~200 MB 便携 CPU 运行时到 `%LOCALAPPDATA%\SpireCoop\runtime`（macOS 为 `~/Library/Application Support/SpireCoop/runtime`）；
-3. 拉取业务代码与模型权重（SHA-256 校验），在桌面创建 **SpireCoop AI** 快捷方式（Windows），并直接启动推理服务；
-4. 游戏进入主菜单后自动完成词表热对齐与英文词条提取，看到 `listening on 127.0.0.1:19042` 后即可在游戏里开房玩耍！
-
-### 方式 B：绿色免安装包（双击即用）
-从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases) 下载对应系统的便携压缩包并解压：
-- **Windows**：`SpireCoop-Launcher-win-x64.zip` → 双击 `Start-SpireCoop.bat`
-- **macOS (Apple Silicon)**：`SpireCoop-Launcher-mac-arm64.zip` → 双击 `Start-SpireCoop.command`
+### 渠道 2：从 GitHub 直接下载完整绿色版（自带运行时，无需二次下载）
+从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases/latest) 下载：
+- **Windows**：`SpireCoop-Full-win-x64.zip` → 解压双击 **`Install-SpireCoop.bat`**（自动把 Mod 装进 Steam 游戏目录 + 拷贝内置 GPU 运行时 + 注册 `spirecoop://` 协议）
+- **macOS (Apple Silicon)**：`SpireCoop-Full-mac-arm64.zip` → 解压双击 **`Install-SpireCoop.command`**
 
 ### 三层自动更新机制
 | 层级 | 内容 | 体积 | 更新方式 |
 |---|---|---|---|
 | **1. Mod 本体** | `SpireCoop.dll` | ~1.3 MB | 创意工坊用户由 Steam 自动更新；非工坊用户由启动器自动核对版本号更新 |
-| **2. 便携运行时底座** | 嵌入式 Python 3.12 + CPU PyTorch + NumPy | ~200 MB | 只装一次，平时无需重下 |
+| **2. 便携 GPU 运行时底座** | 嵌入式 Python 3.12 + PyTorch CPU + ONNX DirectML GPU + NumPy | ~230 MB | 只装一次，平时无需重下（RTX 5070 Ti 实测单步 ~52 ms） |
 | **3. 业务推理代码** | `spire_coop` + `spire` + 启动器 | ~150 KB | 每次启动 <1 秒拉取 `manifest.json` 校验并原子热更（断网或 `--offline` 自动跳过） |
 | **4. 模型权重** | `global-b2-bf16.pt`（按 `<sha256>.pt` 缓存） | ~136 MB | 权重更新时自动下载校验并清理旧缓存 |
 

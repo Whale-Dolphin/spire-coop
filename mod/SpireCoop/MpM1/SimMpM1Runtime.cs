@@ -61,6 +61,9 @@ internal static class SimMpM1Runtime
     private static int _connecting;
     private static DateTime _lastConnectAttemptUtc = DateTime.MinValue;
     private static DateTime _lastVocabRetryUtc = DateTime.MinValue;
+    private static DateTime _lastInstalledCheckUtc = DateTime.MinValue;
+    private static bool _cachedLauncherInstalled;
+    private static DateTime _lastAutoWakeUtc = DateTime.MinValue;
     private static long _lastSeedLength = -1;
     private static DateTime _lastSeedWriteUtc = DateTime.MinValue;
     private static string? _lastLoggedConnectError;
@@ -72,6 +75,55 @@ internal static class SimMpM1Runtime
     public static string? LoadError { get; private set; }
     public static string? LastConnectError { get; private set; }
     public static int EpisodeId => _controller?.EpisodeId ?? 1;
+
+    public static string InstalledMarkerPath => Path.Combine(SimAdvisorPaths.AppDataDir(), "installed.json");
+
+    public static bool IsLauncherInstalled
+    {
+        get
+        {
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastInstalledCheckUtc) >= TimeSpan.FromSeconds(2))
+            {
+                _lastInstalledCheckUtc = now;
+                try
+                {
+                    _cachedLauncherInstalled = File.Exists(InstalledMarkerPath);
+                }
+                catch
+                {
+                    _cachedLauncherInstalled = false;
+                }
+            }
+            return _cachedLauncherInstalled;
+        }
+    }
+
+    public static bool IsAutoWakePending =>
+        !IsConnected && (DateTime.UtcNow - _lastAutoWakeUtc) < TimeSpan.FromSeconds(20);
+
+    public static string ConnectedDeviceLabel
+    {
+        get
+        {
+            HelloAckMessage? ack = _client?.LastHandshake;
+            if (ack == null || !ack.Ok)
+            {
+                return "";
+            }
+            if (!string.IsNullOrWhiteSpace(ack.DeviceLabel))
+            {
+                return ack.DeviceLabel;
+            }
+            return ack.Device switch
+            {
+                "dml-hybrid" => "DirectML GPU",
+                "cuda" or "cuda-hybrid" => "CUDA GPU",
+                "mps" or "mps-hybrid" => "Apple MPS",
+                _ => ack.Device,
+            };
+        }
+    }
 
     internal static ModSettings Settings => _settings;
     internal static InferenceClient? Client => _client;
@@ -201,10 +253,82 @@ internal static class SimMpM1Runtime
     public static bool TriggerPartnerGo() => _controller?.TriggerPartnerGo() ?? false;
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
+    public const string ReleasesLatestUrl = "https://github.com/Whale-Dolphin/spire-coop/releases/latest";
+    public const string AutoWakeUri = "spirecoop://start";
     public const string WinInstallCommand =
         "irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex";
     public const string MacInstallCommand =
         "curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash";
+
+    /// <summary>Open the GitHub Releases download page directly in the player's browser
+    /// via Godot's native OS.ShellOpen (zero Process.Start, zero PowerShell required).</summary>
+    public static void OpenLauncherDownloadPage()
+    {
+        try
+        {
+            Godot.OS.ShellOpen(ReleasesLatestUrl);
+            ModLog.Info($"Opened launcher download page: {ReleasesLatestUrl}");
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"Could not open download page ({ex.Message}); URL: {ReleasesLatestUrl}");
+        }
+    }
+
+    /// <summary>Silently wake an already-installed SpireCoop AI runtime via the OS-registered
+    /// `spirecoop://start` URI scheme (pure Godot OS.ShellOpen, zero Process.Start / P/Invoke).
+    /// Returns true if a wake request was issued.</summary>
+    public static bool TryAutoWakeLauncher(string reason, bool force = false)
+    {
+        if (!_installed || !Enabled || IsConnected)
+        {
+            return false;
+        }
+        if (!IsLauncherInstalled)
+        {
+            return false;
+        }
+        DateTime now = DateTime.UtcNow;
+        if (!force && (now - _lastAutoWakeUtc) < TimeSpan.FromSeconds(15))
+        {
+            return false;
+        }
+        _lastAutoWakeUtc = now;
+        try
+        {
+            Godot.OS.ShellOpen(AutoWakeUri);
+            ModLog.Info($"Auto-waking installed SpireCoop AI runtime via {AutoWakeUri} (reason={reason}).");
+            TriggerReconnectIfNeeded(force: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"Auto-wake via {AutoWakeUri} failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Gentle reconnect probe used while sitting on the Main Menu so installing
+    /// or launching the AI engine turns the main-menu status badge green automatically.</summary>
+    public static void PollMainMenuConnection()
+    {
+        if (!_installed || !Enabled || IsConnected)
+        {
+            return;
+        }
+        if (_encoder == null)
+        {
+            TryLoadEncoder();
+        }
+        else
+        {
+            TryReloadIfSeedChanged();
+        }
+        if (_encoder != null)
+        {
+            TriggerReconnectIfNeeded(force: false);
+        }
+    }
 
     public static string LauncherSetupCommand()
     {
@@ -232,6 +356,10 @@ internal static class SimMpM1Runtime
         }
         if (!IsConnected)
         {
+            if (IsAutoWakePending)
+            {
+                return L10n.T("Initializing local SpireCoop AI engine… It will connect automatically in a few seconds.");
+            }
             string port = $"127.0.0.1:{_settings.ServerPort}";
             if (!string.IsNullOrEmpty(LastConnectError)
                 && (LastConnectError.Contains("protocol_version", StringComparison.OrdinalIgnoreCase)
@@ -244,9 +372,13 @@ internal static class SimMpM1Runtime
                     LastConnectError,
                     ReleasesUrl);
             }
+            if (IsLauncherInstalled)
+            {
+                return L10n.T("SpireCoop AI engine is installed but currently asleep. Click \"Start AI Engine\" on the top-right bar to wake it automatically.");
+            }
             // The mod never starts external processes (Workshop rules): guide the host cleanly.
             return L10n.F(
-                "Local AI Launcher not detected ({0}). Only the host needs it (co-op friends need nothing).\nDownload portable Launcher or run one-line setup: {1}\nClick \"Setup AI Launcher\" on the top-right bar to copy the setup command; the game connects automatically.",
+                "Local AI engine not installed yet ({0}). Only the host needs it (co-op friends need nothing).\nClick \"Download AI Installer\" on the top-right bar to download and double-click the install script ({1}).",
                 port,
                 ReleasesUrl);
         }
@@ -455,6 +587,11 @@ internal static class SimMpM1Runtime
     private static void ConfigureControllerForRun(RunState run)
     {
         _configuredRun = run;
+        bool isHost = RunManager.Instance?.NetService?.Type != NetGameType.Client || SimAiPartnerSession.Active != null;
+        if (!IsConnected && isHost)
+        {
+            TryAutoWakeLauncher("mp_run_started");
+        }
         if (_subscribedTreasureSync != null)
         {
             _subscribedTreasureSync.RelicsAwarded -= OnTreasureRelicsAwarded;

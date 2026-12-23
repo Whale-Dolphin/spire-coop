@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -354,6 +355,51 @@ def wait_for_aligned_vocab(
     return False, reason
 
 
+def _is_port_listening(port: int, host: str = "127.0.0.1") -> bool:
+    try:
+        with socket.create_connection((host, int(port)), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def write_installed_marker(
+    *,
+    version: str,
+    port: int,
+    device_hint: str,
+    protocol_registered: bool | None = None,
+) -> Path:
+    """Write `<AppData>/SpireCoop/installed.json` so `SpireCoop.dll` detects installation state."""
+    root = app_data_root()
+    root.mkdir(parents=True, exist_ok=True)
+    marker = root / "installed.json"
+    existing: dict[str, Any] = {}
+    if marker.is_file():
+        try:
+            loaded = json.loads(marker.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            pass
+    if protocol_registered is None:
+        protocol_registered = bool(existing.get("protocol_registered", False))
+    payload = {
+        "schema": 1,
+        "version": version or str(existing.get("version") or "0.1.1"),
+        "port": int(port),
+        "device_hint": device_hint,
+        "protocol_registered": bool(protocol_registered),
+        "python": sys.executable,
+        "launcher": str(Path(__file__).resolve()),
+        "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    tmp = marker.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, marker)
+    return marker
+
+
 def _warn_if_nvidia_cpu_torch() -> None:
     """Print a helpful tip if an NVIDIA GPU is present with CPU-only PyTorch installed."""
     try:
@@ -363,6 +409,13 @@ def _warn_if_nvidia_cpu_torch() -> None:
             return
     except Exception:
         return
+    try:
+        from spire_coop.mod_bridge.dml_trunk import probe_directml
+
+        if probe_directml()[0]:
+            return
+    except Exception:
+        pass
     if shutil.which("nvidia-smi") is None:
         return
     try:
@@ -411,11 +464,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--no-update", action="store_true", help="Skip automatic app/mod update check")
     parser.add_argument("--install-mod", action="store_true", help="Auto-install Mod into game folder if not on Workshop")
+    parser.add_argument("--auto-wake", action="store_true", help="Launched via spirecoop://start (single-instance + idle VRAM release)")
+    parser.add_argument("--idle-exit-s", type=float, default=None, help="Idle seconds before exiting when no game is connected")
     parser.add_argument("--updated", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--vocab-dir", type=Path, default=default_vocab_dir())
     parser.add_argument("--game-dir", type=Path, default=None, help="Slay the Spire 2 install dir (auto-detected)")
     parser.add_argument("--port", type=int, default=19042)
-    parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda", "mps", "mps-hybrid"))
+    parser.add_argument(
+        "--device",
+        default="auto",
+        choices=("auto", "cuda", "cuda-hybrid", "dml-hybrid", "mps", "mps-hybrid", "cpu"),
+    )
     parser.add_argument("--sts2-sha256", default=None, help="Optional sts2.dll SHA-256 override")
     parser.add_argument(
         "--wait-vocab-s",
@@ -424,6 +483,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Seconds to wait for Slay the Spire 2 (main menu) to auto-export aligned vocab.json",
     )
     args = parser.parse_args(raw_argv)
+
+    if args.auto_wake and _is_port_listening(args.port):
+        print(f"[SpireCoop] Local AI server already listening on 127.0.0.1:{args.port}.", flush=True)
+        return 0
 
     local_manifest = _load_local_manifest(args.manifest)
     manifest: dict[str, Any] = dict(local_manifest)
@@ -449,6 +512,11 @@ def main(argv: list[str] | None = None) -> int:
     app_ver = str(manifest.get("app_version") or manifest.get("version") or "").strip()
     if app_ver:
         os.environ["SPIRECOOP_APP_VERSION"] = app_ver
+
+    try:
+        write_installed_marker(version=app_ver or "0.1.1", port=args.port, device_hint=args.device)
+    except Exception:
+        pass
 
     # 1. Layer 1 Mod check / non-Workshop auto-install or auto-update (never duplicates Steam Workshop)
     try:
@@ -546,6 +614,9 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if args.sts2_sha256:
         serve_argv.extend(["--sts2-sha256", str(args.sts2_sha256)])
+    idle_s = args.idle_exit_s if args.idle_exit_s is not None else (300.0 if args.auto_wake else 0.0)
+    if idle_s > 0.0:
+        serve_argv.extend(["--idle-exit-s", str(idle_s)])
     return serve(serve_argv)
 
 

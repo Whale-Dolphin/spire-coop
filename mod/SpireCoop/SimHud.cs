@@ -1339,25 +1339,12 @@ internal sealed class SimHud
         if (o.Share is double rawShare)
         {
             double share = Math.Clamp(rawShare, 0.0, 1.0);
-            var shareBg = new ColorRect
-            {
-                Color = new Color(0.2f, 0.2f, 0.2f),
-                CustomMinimumSize = new Vector2(44, 6),
-                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            var shareFill = new ColorRect
-            {
-                Color = o.IsBest ? new Color(1f, 0.8f, 0.3f) : new Color(kc.R, kc.G, kc.B, 0.9f),
-                AnchorRight = (float)share,
-                AnchorBottom = 1f,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            shareBg.AddChild(shareFill);
-            row.AddChild(shareBg);
+            Color fillCol = o.IsBest ? SpireCoopTheme.Gold : new Color(kc.R, kc.G, kc.B, 0.92f);
+            row.AddChild(SpireCoopTheme.MakeRoundedBar(share, fillCol, width: 52f, height: 7f));
 
             Label shareLabel = SmallLabel(
-                share < 0.005 ? "<1%" : share.ToString("0%", CultureInfo.InvariantCulture), new Color(0.72f, 0.72f, 0.74f));
+                share < 0.005 ? "<1%" : share.ToString("0%", CultureInfo.InvariantCulture),
+                o.IsBest ? SpireCoopTheme.Gold : SpireCoopTheme.TextMuted);
             shareLabel.CustomMinimumSize = new Vector2(36, 0);
             shareLabel.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(shareLabel);
@@ -1600,39 +1587,55 @@ internal sealed class SimHud
 
     private void RenderGlobalOutOfCombatSummaryCard(PartnerIntentViewText model)
     {
-        Label head = SmallLabel($"⠿ {L10n.T("AI teammates")}", new Color(1f, 0.85f, 0.4f));
+        var headRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        headRow.AddThemeConstantOverride("separation", 6);
+        Label head = SmallLabel($"⠿ {L10n.T("AI teammates")}", SpireCoopTheme.Gold);
         head.AddThemeFontSizeOverride("font_size", 14);
-        head.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
-        _globalRows!.AddChild(head);
+        head.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        headRow.AddChild(head);
+        Label dragHint = SmallLabel(L10n.T("drag · dbl-click reset"), SpireCoopTheme.TextDim);
+        dragHint.AddThemeFontSizeOverride("font_size", 11);
+        dragHint.VerticalAlignment = VerticalAlignment.Center;
+        headRow.AddChild(dragHint);
+        _globalRows!.AddChild(headRow);
+        _globalRows.AddChild(SpireCoopTheme.MakeDivider());
 
         foreach (PartnerBlockText b in model.Partners)
         {
-            Label summary = SmallLabel(PartnerIntentText.CompactPartnerSummary(b), new Color(0.84f, 0.88f, 0.94f));
+            Label summary = SmallLabel(PartnerIntentText.CompactPartnerSummary(b), SpireCoopTheme.TextPrimary);
             summary.AddThemeFontSizeOverride("font_size", 12);
             summary.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            summary.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
+            summary.CustomMinimumSize = new Vector2(PanelWidth - 28f, 0f);
             _globalRows.AddChild(summary);
         }
         if (model.Partners.Count == 0 && model.TeamNote != null)
         {
-            Label noteLbl = SmallLabel(model.TeamNote, new Color(0.72f, 0.78f, 0.88f));
+            Label noteLbl = SmallLabel(model.TeamNote, SpireCoopTheme.TextMuted);
             noteLbl.AddThemeFontSizeOverride("font_size", 12);
             noteLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            noteLbl.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
+            noteLbl.CustomMinimumSize = new Vector2(PanelWidth - 28f, 0f);
             _globalRows.AddChild(noteLbl);
         }
     }
 
     private void RenderUnifiedGlobalCard(PartnerIntentViewText model)
     {
-        string headText = model.TeamMovesStale
-            ? $"⠿ {L10n.T("Global best (team-wide %)")} {L10n.T("(stale)")}"
-            : $"⠿ {L10n.T("Global best (team-wide %)")}";
-        Label head = SmallLabel(headText, model.TeamMovesStale ? new Color(0.68f, 0.70f, 0.76f) : new Color(1f, 0.85f, 0.4f));
+        var headRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        headRow.AddThemeConstantOverride("separation", 6);
+        Label head = SmallLabel(
+            $"⠿ {L10n.T("Global best (team-wide %)")}",
+            model.TeamMovesStale ? SpireCoopTheme.TextMuted : SpireCoopTheme.Gold);
         head.AddThemeFontSizeOverride("font_size", 15);
-        head.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
-        head.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _globalRows!.AddChild(head);
+        head.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        headRow.AddChild(head);
+        Label rightBadge = SmallLabel(
+            model.TeamMovesStale ? L10n.T("(stale)") : L10n.T("drag · dbl-click reset"),
+            model.TeamMovesStale ? SpireCoopTheme.Amber : SpireCoopTheme.TextDim);
+        rightBadge.AddThemeFontSizeOverride("font_size", 11);
+        rightBadge.VerticalAlignment = VerticalAlignment.Center;
+        headRow.AddChild(rightBadge);
+        _globalRows!.AddChild(headRow);
+        _globalRows.AddChild(SpireCoopTheme.MakeDivider());
 
         if (model.TeamMoves.Count > 0)
         {
@@ -1641,45 +1644,35 @@ internal sealed class SimHud
                 TeamRankedMove m = model.TeamMoves[i];
                 bool top = i == 0 && !model.TeamMovesStale;
                 string seatTag = m.IsLocal ? L10n.F("Me · {0}", m.SeatName) : m.SeatName;
-                Color tagColor = m.IsLocal
-                    ? new Color(0.45f, 0.85f, 0.55f)
-                    : m.IsAi
-                        ? new Color(1.0f, 0.78f, 0.35f)
-                        : new Color(0.50f, 0.83f, 0.91f);
+                Color tagColor = SpireCoopTheme.SeatColor(m.Seat, m.IsLocal, m.IsAi);
                 _globalRows.AddChild(BuildTeamMoveRow(seatTag, tagColor, m.Label, m.Prob, top));
             }
         }
         else
         {
             string waitNote = model.TeamNote ?? L10n.T("Team view: waiting for the next model reply…");
-            Label noteLbl = SmallLabel(waitNote, new Color(0.72f, 0.75f, 0.82f));
+            Label noteLbl = SmallLabel(waitNote, SpireCoopTheme.TextMuted);
             noteLbl.AddThemeFontSizeOverride("font_size", 13);
             noteLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            noteLbl.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
+            noteLbl.CustomMinimumSize = new Vector2(PanelWidth - 28f, 0f);
             _globalRows.AddChild(noteLbl);
         }
 
         if (model.Partners.Count > 0)
         {
-            var sep = new ColorRect
-            {
-                Color = new Color(1f, 1f, 1f, 0.12f),
-                CustomMinimumSize = new Vector2(0, 1),
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            _globalRows.AddChild(sep);
+            _globalRows.AddChild(SpireCoopTheme.MakeDivider());
             foreach (PartnerBlockText b in model.Partners)
             {
-                Label summary = SmallLabel(PartnerIntentText.CompactPartnerSummary(b), new Color(0.76f, 0.80f, 0.86f));
+                Label summary = SmallLabel(PartnerIntentText.CompactPartnerSummary(b), SpireCoopTheme.TextMuted);
                 summary.AddThemeFontSizeOverride("font_size", 12);
                 summary.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                summary.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
+                summary.CustomMinimumSize = new Vector2(PanelWidth - 28f, 0f);
                 _globalRows.AddChild(summary);
             }
         }
     }
 
-    /// <summary>One native-styled card per AI teammate, matching _advicePanel's look.</summary>
+    /// <summary>One native-styled card per AI teammate, matching SpireCoop's obsidian-gold theme.</summary>
     private static PanelContainer BuildPartnerCard(PartnerBlockText block)
     {
         var panel = new PanelContainer
@@ -1690,11 +1683,11 @@ internal sealed class SimHud
         panel.AddThemeStyleboxOverride("panel", PanelStyle());
 
         var rows = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        rows.AddThemeConstantOverride("separation", 4);
+        rows.AddThemeConstantOverride("separation", 5);
 
         var header = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         header.AddThemeConstantOverride("separation", 8);
-        Label title = SmallLabel(block.Header, new Color(1f, 0.85f, 0.4f));
+        Label title = SmallLabel($"⠿ {block.Header}", SpireCoopTheme.Gold);
         title.AddThemeFontSizeOverride("font_size", 15);
         title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         title.ClipText = true;
@@ -1704,11 +1697,12 @@ internal sealed class SimHud
         // right-side status compact ("waiting") so the text isn't duplicated.
         bool hasWaitRow = block.Options.Count > 0 && block.Options[0].IsWait;
         string statusText = hasWaitRow ? L10n.T("waiting") : block.Status;
-        Label status = SmallLabel(statusText, new Color(0.72f, 0.82f, 0.95f));
+        Label status = SmallLabel(statusText, hasWaitRow ? SpireCoopTheme.Cyan : SpireCoopTheme.TextMuted);
         status.AddThemeFontSizeOverride("font_size", 12);
         status.HorizontalAlignment = HorizontalAlignment.Right;
         header.AddChild(status);
         rows.AddChild(header);
+        rows.AddChild(SpireCoopTheme.MakeDivider());
 
         for (int i = 0; i < block.Options.Count; i++)
         {
@@ -1717,10 +1711,10 @@ internal sealed class SimHud
 
         if (block.History != null)
         {
-            Label hist = SmallLabel(block.History, new Color(0.70f, 0.72f, 0.78f));
+            Label hist = SmallLabel(block.History, SpireCoopTheme.TextDim);
             hist.AddThemeFontSizeOverride("font_size", 12);
             hist.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            hist.CustomMinimumSize = new Vector2(PanelWidth - 24f, 0f);
+            hist.CustomMinimumSize = new Vector2(PanelWidth - 28f, 0f);
             rows.AddChild(hist);
         }
 
@@ -1728,19 +1722,19 @@ internal sealed class SimHud
         return panel;
     }
 
-    /// <summary>One option row inside an AI teammate card: native chip + move label +
-    /// horizontal fill bar + percentage (every action including WAIT gets a bar and %).</summary>
+    /// <summary>One option row inside an AI teammate card: chip + move label +
+    /// rounded luminous fill bar + percentage (every action including WAIT gets a bar and %).</summary>
     private static Control BuildPartnerOptionRow(IntentOption o, bool top)
     {
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", 6);
 
         Color chipColor = o.IsWait
-            ? new Color(0.50f, 0.83f, 0.91f)
-            : top ? new Color(1f, 0.80f, 0.30f) : new Color(0.55f, 0.70f, 0.95f);
+            ? SpireCoopTheme.Cyan
+            : top ? SpireCoopTheme.Gold : new Color(0.55f, 0.72f, 0.96f);
         var chipStyle = new StyleBoxFlat
         {
-            BgColor = top ? chipColor : new Color(chipColor.R, chipColor.G, chipColor.B, 0.28f),
+            BgColor = top ? chipColor : new Color(chipColor.R, chipColor.G, chipColor.B, 0.24f),
             BorderColor = chipColor,
             AntiAliasing = true,
         };
@@ -1754,25 +1748,32 @@ internal sealed class SimHud
         };
         chip.AddThemeStyleboxOverride("panel", chipStyle);
         string chipGlyph = o.IsWait ? L10n.T("W") : top ? "★" : "";
-        Label chipText = SmallLabel(chipGlyph, top ? new Color(0.06f, 0.05f, 0.04f) : Colors.White);
+        Label chipText = SmallLabel(chipGlyph, top ? new Color(0.06f, 0.05f, 0.04f) : SpireCoopTheme.TextPrimary);
         chipText.AddThemeConstantOverride("outline_size", 0);
         chipText.AddThemeFontSizeOverride("font_size", 12);
         chipText.HorizontalAlignment = HorizontalAlignment.Center;
         chip.AddChild(chipText);
         row.AddChild(chip);
 
-        Label name = SmallLabel(o.Label, top ? new Color(1f, 0.85f, 0.3f) : Colors.White);
+        Label name = SmallLabel(o.Label, top ? SpireCoopTheme.Gold : SpireCoopTheme.TextPrimary);
         name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         name.CustomMinimumSize = new Vector2(120, 0);
         row.AddChild(name);
 
-        AddShareBarAndPct(row, o.Prob, top ? new Color(1f, 0.8f, 0.3f) : chipColor);
-        return row;
+        AddShareBarAndPct(row, o.Prob, top ? SpireCoopTheme.Gold : chipColor, top);
+        if (!top)
+        {
+            return row;
+        }
+        var wrap = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        wrap.AddThemeStyleboxOverride("panel", SpireCoopTheme.TopRowHighlightStyle(chipColor));
+        wrap.AddChild(row);
+        return wrap;
     }
 
     /// <summary>One row in the unified Global card: colored seat badge + action label +
-    /// horizontal fill bar + team-wide percentage.</summary>
+    /// rounded luminous fill bar + team-wide percentage.</summary>
     private static Control BuildTeamMoveRow(string seatTag, Color seatColor, string label, double prob, bool top)
     {
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -1780,11 +1781,11 @@ internal sealed class SimHud
 
         var tagStyle = new StyleBoxFlat
         {
-            BgColor = new Color(seatColor.R, seatColor.G, seatColor.B, 0.20f),
-            BorderColor = seatColor,
+            BgColor = new Color(seatColor.R, seatColor.G, seatColor.B, top ? 0.28f : 0.16f),
+            BorderColor = new Color(seatColor.R, seatColor.G, seatColor.B, top ? 0.95f : 0.72f),
             AntiAliasing = true,
-            ContentMarginLeft = 5f,
-            ContentMarginRight = 5f,
+            ContentMarginLeft = 6f,
+            ContentMarginRight = 6f,
             ContentMarginTop = 1f,
             ContentMarginBottom = 1f,
         };
@@ -1802,36 +1803,29 @@ internal sealed class SimHud
         tagBox.AddChild(tagLbl);
         row.AddChild(tagBox);
 
-        Label name = SmallLabel(label, top ? new Color(1f, 0.85f, 0.3f) : Colors.White);
+        Label name = SmallLabel(label, top ? SpireCoopTheme.Gold : SpireCoopTheme.TextPrimary);
         name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        name.CustomMinimumSize = new Vector2(110, 0);
+        name.CustomMinimumSize = new Vector2(108, 0);
         row.AddChild(name);
 
-        AddShareBarAndPct(row, prob, top ? new Color(1f, 0.8f, 0.3f) : seatColor);
-        return row;
+        AddShareBarAndPct(row, prob, top ? SpireCoopTheme.Gold : seatColor, top);
+        if (!top)
+        {
+            return row;
+        }
+        var wrap = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        wrap.AddThemeStyleboxOverride("panel", SpireCoopTheme.TopRowHighlightStyle(seatColor));
+        wrap.AddChild(row);
+        return wrap;
     }
 
-    private static void AddShareBarAndPct(HBoxContainer row, double prob, Color barColor)
+    private static void AddShareBarAndPct(HBoxContainer row, double prob, Color barColor, bool highlight = false)
     {
         double share = Math.Clamp(prob, 0.0, 1.0);
-        var shareBg = new ColorRect
-        {
-            Color = new Color(0.2f, 0.2f, 0.2f),
-            CustomMinimumSize = new Vector2(44, 6),
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        shareBg.AddChild(new ColorRect
-        {
-            Color = new Color(barColor.R, barColor.G, barColor.B, 0.92f),
-            AnchorRight = (float)share,
-            AnchorBottom = 1f,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        });
-        row.AddChild(shareBg);
+        row.AddChild(SpireCoopTheme.MakeRoundedBar(share, new Color(barColor.R, barColor.G, barColor.B, 0.94f), width: 54f, height: 7f));
 
-        Label pct = SmallLabel(PartnerIntentText.Pct(share), new Color(0.72f, 0.72f, 0.74f));
+        Label pct = SmallLabel(PartnerIntentText.Pct(share), highlight ? SpireCoopTheme.Gold : SpireCoopTheme.TextMuted);
         pct.CustomMinimumSize = new Vector2(36, 0);
         pct.HorizontalAlignment = HorizontalAlignment.Right;
         row.AddChild(pct);

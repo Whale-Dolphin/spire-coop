@@ -131,6 +131,7 @@ public static class MainFile
         TaskHelper.RunSafely(SimVfxCap.InstallWhenReadyAsync());
         TaskHelper.RunSafely(SimHotkeys.InstallWhenReadyAsync());
         TaskHelper.RunSafely(SimToolbar.Instance.InstallWhenReadyAsync());
+        TaskHelper.RunSafely(SimMainMenuSetupCard.Instance.InstallWhenReadyAsync());
         TaskHelper.RunSafely(SimHelp.ShowBootHintWhenReadyAsync());
 
         SimAdvisor.Instance.Prime();

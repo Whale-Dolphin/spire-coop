@@ -98,6 +98,8 @@ class MultiplayerInferenceServer:
         self._assist = assist if assist is not None else AssistConfig()
         self._roles = SeatRoles()
         self._had_client = False
+        self._active_clients = 0
+        self._last_activity_ts = time.monotonic()
         # (seat, vote-screen key) -> monotonic time the seat first asked on that screen.
         self._vote_first_seen: dict[tuple[int, tuple[int, ...]], float] = {}
         self._log_decisions = bool(log_decisions)
@@ -153,11 +155,14 @@ class MultiplayerInferenceServer:
         handshaked = False
         global_actions = False
         deferred: set[asyncio.Task[None]] = set()
+        self._active_clients += 1
+        self._last_activity_ts = self._clock()
         try:
             while True:
                 env = await read_envelope(reader)
                 if env is None:
                     break
+                self._last_activity_ts = self._clock()
 
                 if env.msg_type == WireMessageType.PING:
                     await write_envelope(writer, WireMessageType.PONG, {"ts_ms": env.meta.get("ts_ms", 0)})
@@ -171,6 +176,7 @@ class MultiplayerInferenceServer:
                     backend_global = bool(getattr(self._backend, "supports_global_actions", False))
                     global_actions = err is None and backend_global and bool(env.meta.get("global_actions", False))
                     launcher_ver = os.environ.get("SPIRECOOP_APP_VERSION") or SPIRE_COOP_VERSION
+                    dev_label = str(getattr(self._backend, "device_label", "") or self._backend.device)
                     ack = {
                         "protocol_version": PROTOCOL_VERSION,
                         "ok": err is None,
@@ -179,6 +185,7 @@ class MultiplayerInferenceServer:
                         "supports_wait": self._backend.supports_wait,
                         "supports_comm": self._backend.supports_comm,
                         "device": self._backend.device,
+                        "device_label": dev_label,
                         "dtype": str(getattr(self._backend, "dtype", "fp32")),
                         "global_actions": global_actions,
                         "coop_assist": self._assist.to_json(),
@@ -249,6 +256,8 @@ class MultiplayerInferenceServer:
             # Drop malformed / HTTP traffic silently without echoing back HTTP responses.
             pass
         finally:
+            self._active_clients = max(0, self._active_clients - 1)
+            self._last_activity_ts = self._clock()
             if deferred:
                 await asyncio.gather(*deferred, return_exceptions=True)
             try:
@@ -493,6 +502,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--quiet", action="store_true", help="Do not log HELLO / assist / defer / wait decisions")
     ap.add_argument("--dummy", action="store_true", help="Run with game-free DummyPolicyBackend for smoke testing")
+    ap.add_argument(
+        "--idle-exit-s",
+        type=float,
+        default=0.0,
+        help="Optional seconds with zero connected game clients before exiting to release GPU VRAM (0 = never)",
+    )
     return ap
 
 
@@ -565,8 +580,19 @@ def main(argv: list[str] | None = None) -> None:
             f"coop_assist={assist.to_json()})",
             flush=True,
         )
+        idle_s = max(0.0, float(args.idle_exit_s))
         try:
-            await asyncio.Event().wait()
+            if idle_s <= 0.0:
+                await asyncio.Event().wait()
+            else:
+                while True:
+                    await asyncio.sleep(5.0)
+                    if server._active_clients == 0 and (server._clock() - server._last_activity_ts) >= idle_s:
+                        print(
+                            f"[spire-coop-mod-server] Idle for {idle_s:.0f}s with no game connected; exiting to free GPU VRAM.",
+                            flush=True,
+                        )
+                        break
         finally:
             await server.stop()
 

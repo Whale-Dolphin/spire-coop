@@ -388,6 +388,19 @@ internal static class SimAiPartnerLobby
         }
         SimAiPartner? partner = session.Add(null, container);
         Logger.Log(partner != null ? $"[SimAiPartnerLobby] {partner.Label} is joining." : "[SimAiPartnerLobby] No free AI-partner seat.");
+#if SPIRE_MP_M1
+        if (partner != null && !SimMpM1Runtime.IsConnected)
+        {
+            if (SimMpM1Runtime.TryAutoWakeLauncher("lobby_add_partner"))
+            {
+                SimToolbar.Instance.SetNote(L10n.T("Initializing local SpireCoop AI engine…"));
+            }
+            else if (!SimMpM1Runtime.IsLauncherInstalled)
+            {
+                SimToolbar.Instance.SetNote(L10n.T("AI engine not installed yet — click \"Download AI Installer\" on the top-right bar."));
+            }
+        }
+#endif
         Refresh(container);
     }
 

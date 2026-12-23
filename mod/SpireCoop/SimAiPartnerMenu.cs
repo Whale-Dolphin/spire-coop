@@ -156,6 +156,9 @@ internal static class SimAiPartnerMenu
                 return;
             }
             SimAiPartnerSession.Start(stack, partnerCount: 1);
+#if SPIRE_MP_M1
+            SimMpM1Runtime.TryAutoWakeLauncher("host_with_ai_partners");
+#endif
         }
         catch (Exception ex)
         {
