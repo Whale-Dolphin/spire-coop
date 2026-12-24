@@ -4,7 +4,8 @@ chcp 65001 >nul 2>&1
 title SpireCoop AI One-Click Installer
 
 set "SCRIPT_DIR=%~dp0"
-set "LOCAL_PS1=%SCRIPT_DIR%install_win.ps1"
+if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
+set "LOCAL_PS1=%SCRIPT_DIR%\install_win.ps1"
 
 echo ============================================================
 echo   SpireCoop AI Installer (GPU Accelerated, No Python Needed)
