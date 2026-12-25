@@ -44,6 +44,75 @@ def sample_seq_len(sample: Sample, *, promote_powers: bool = True) -> int:
     return int(c0) + n_pow
 
 
+_INFER_BATCH_KEYS = (
+    "types",
+    "raw",
+    "rel",
+    "dest",
+    "edges",
+    "tok_mask",
+    "act_mask",
+    "kid_mask",
+    "var_mask",
+)
+
+
+class _PinnedHostStaging:
+    """Grow-only reusable pinned CPU staging buffers for async H2D copies on CUDA.
+
+    Eliminates per-batch `cudaHostAlloc` / `cudaFreeHost` driver syncs while keeping
+    consecutive `logits()` / `rank()` calls race-free via a CUDA stream event.
+    """
+
+    def __init__(self, device: torch.device) -> None:
+        self.device = device
+        self._bufs: dict[tuple[str, torch.dtype], torch.Tensor] = {}
+        self._ready_event: Any = None
+
+    def _stage_and_copy(self, key: str, src: torch.Tensor) -> torch.Tensor:
+        n = int(src.numel())
+        if n == 0:
+            return src.to(self.device, non_blocking=True)
+        buf_key = (key, src.dtype)
+        buf = self._bufs.get(buf_key)
+        if buf is None or int(buf.numel()) < n:
+            cap = max(n, int(buf.numel()) * 2 if buf is not None else n)
+            buf = torch.empty(cap, dtype=src.dtype, pin_memory=True)
+            self._bufs[buf_key] = buf
+        view = buf.narrow(0, 0, n).view(src.shape)
+        view.copy_(src)
+        return view.to(self.device, non_blocking=True)
+
+    def transfer(
+        self,
+        batch: dict[str, Any],
+        meta: PackedMeta | None,
+        *,
+        infer_only: bool = True,
+    ) -> tuple[dict[str, Any], PackedMeta | None]:
+        if self._ready_event is not None:
+            self._ready_event.synchronize()
+        keys = _INFER_BATCH_KEYS if infer_only else tuple(batch.keys())
+        batch_dev: dict[str, Any] = {}
+        for k in keys:
+            if k not in batch:
+                continue
+            v = batch[k]
+            batch_dev[k] = self._stage_and_copy(f"b:{k}", v) if torch.is_tensor(v) else v
+        if meta is None:
+            meta_dev = None
+        elif meta._i64_buf is not None and meta._i64_slices is not None:
+            cu_dev = self._stage_and_copy("m:cu", meta.cu_seqlens)
+            i64_dev = self._stage_and_copy("m:i64", meta._i64_buf)
+            meta_dev = meta._rebuild_with_buffers(cu_dev, i64_dev)
+        else:
+            meta_dev = meta.to(self.device, non_blocking=True)
+        ev = torch.cuda.Event()
+        ev.record()
+        self._ready_event = ev
+        return batch_dev, meta_dev
+
+
 def collate_global_batch(
     tok: Any,
     frames: Sequence[GlobalFrame],
@@ -57,12 +126,14 @@ def collate_global_batch(
     samples = [f.sample for f in frames]
     batch = tok.collate(samples, pin_memory=pin_memory)
     mask = batch["act_mask"]
+    mask_np = mask.numpy()
     for row, frame in enumerate(frames):
-        mask[row, : len(frame.legal)] &= torch.from_numpy(frame.legal)
+        legal = frame.legal
+        mask_np[row, : len(legal)] &= legal
     meta: PackedMeta | None = None
     if use_packed:
         T = int(batch["tok_mask"].shape[1])
-        A = int(batch["act_mask"].shape[1])
+        A = int(mask.shape[1])
         meta = precompute_packed_meta(
             samples,
             T,
@@ -70,6 +141,9 @@ def collate_global_batch(
             g_in_combat_slot=g_in_combat_slot,
             promote_powers=promote_powers,
             pin_memory=pin_memory,
+            # Training needs the original parameter participation for AdamW.
+            act_mask_np=mask_np if torch.is_inference_mode_enabled() else None,
+            batch_cpu=batch if torch.is_inference_mode_enabled() else None,
         )
     return batch, meta
 
@@ -187,6 +261,9 @@ class GlobalPolicy:
             else:
                 self.net.load_state_dict(sd, strict=True)
         self.net.to(self.device).eval()
+        self._staging: _PinnedHostStaging | None = (
+            _PinnedHostStaging(self.device) if self.device.type == "cuda" else None
+        )
         self._compiled_dense: Any = None
         self._compiled_packed: Any = None
         if self.compile_mode != "off":
@@ -236,6 +313,7 @@ class GlobalPolicy:
                 apply_cycle_ban=False,
                 varlen_mode="auto",
                 split_heads_by_combat=True,
+                return_logp=False,
             )
             return logits
 
@@ -307,6 +385,17 @@ class GlobalPolicy:
             pin_memory=pin_memory,
         )
 
+    def _transfer_for_inference(
+        self,
+        batch: dict[str, Any],
+        meta: PackedMeta | None,
+    ) -> tuple[dict[str, Any], PackedMeta | None]:
+        if self.device.type == "cpu":
+            return batch, meta
+        if self._staging is not None:
+            return self._staging.transfer(batch, meta, infer_only=True)
+        return move_batch_to_device(batch, meta, self.device, non_blocking=False)
+
     def logits_from_batch(
         self,
         batch: dict[str, Any],
@@ -326,6 +415,7 @@ class GlobalPolicy:
                 apply_cycle_ban=False,
                 varlen_mode="auto",
                 split_heads_by_combat=True,
+                return_logp=False,
             )
             return logits
         if self._compiled_dense is not None:
@@ -339,13 +429,28 @@ class GlobalPolicy:
         use_packed: bool | None = None,
     ) -> torch.Tensor:
         batch, meta = self.collate(frames, use_packed=use_packed, pin_memory=False)
-        batch, meta = move_batch_to_device(batch, meta, self.device, non_blocking=False)
+        batch, meta = self._transfer_for_inference(batch, meta)
         return self.logits_from_batch(batch, meta, use_packed=use_packed)
 
     @torch.inference_mode()
     def rank(self, frames: Sequence[GlobalFrame]) -> np.ndarray:
         start = time.perf_counter()
-        logp = self.logits(frames).log_softmax(-1).cpu().numpy()
+        batch, meta = self.collate(frames, use_packed=self.use_packed, pin_memory=False)
+        batch, meta = self._transfer_for_inference(batch, meta)
+        if self.use_packed and self._compiled_packed is None:
+            _, logp_t, _ = forward_student_packed(
+                self.net,
+                batch,
+                meta=meta,
+                bf16=self.bf16,
+                apply_cycle_ban=False,
+                varlen_mode="auto",
+                split_heads_by_combat=True,
+                return_logp=True,
+            )
+            logp = logp_t.cpu().numpy()
+        else:
+            logp = self.logits_from_batch(batch, meta, use_packed=self.use_packed).log_softmax(-1).cpu().numpy()
         self.infer_s += time.perf_counter() - start
         self.n_forwards += len(frames)
         self.n_batches += 1

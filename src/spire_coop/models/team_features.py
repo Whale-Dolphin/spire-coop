@@ -725,6 +725,11 @@ def forward_symmetric_clean_mech(
     B: int,
     T: int,
     out_dtype: torch.dtype,
+    *,
+    has_map_nodes: bool = True,
+    has_options: bool = True,
+    has_forecast: bool = True,
+    state_out: dict[str, Any] | None = None,
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Seat-permutation-symmetric forward pass for `CleanGeneralMech`.
 
@@ -733,6 +738,8 @@ def forward_symmetric_clean_mech(
     """
     with torch.no_grad():
         st = _compute_per_seat_mech_state(cm, fc_dmg_slots, types, raw, rel, dest, B, T)
+        if state_out is not None:
+            state_out["seat_mech_bs"] = st["seat_mech_bs"]
         dev = st["dev"]
         BT = st["BT"]
         M = st["M"]
@@ -970,12 +977,13 @@ def forward_symmetric_clean_mech(
 
         eu12 = eu.unsqueeze(1).expand(-1, 12)
         c_all = torch.zeros_like(dp)
-        for _ in range(MAP_DP_STEPS):
-            c_all[:BT].zero_()
-            c_all.scatter_reduce_(0, eu12, dp.index_select(0, ev), reduce="amax", include_self=True)
-            torch.addcmul(bias, c_all[:BT], mult, out=c_all[:BT])
-            c_all[:BT].clamp_(lo, hi)
-            dp, c_all = c_all, dp
+        if has_map_nodes:
+            for _ in range(MAP_DP_STEPS):
+                c_all[:BT].zero_()
+                c_all.scatter_reduce_(0, eu12, dp.index_select(0, ev), reduce="amax", include_self=True)
+                torch.addcmul(bias, c_all[:BT], mult, out=c_all[:BT])
+                c_all[:BT].clamp_(lo, hi)
+                dp, c_all = c_all, dp
 
         dp_ti = dp.index_select(0, tok_idx_read).float()
         t_is_mn_full = t_pack[:, 0] > 0.5
@@ -1049,16 +1057,17 @@ def forward_symmetric_clean_mech(
         [cm.var_val_emb(v_bkt).to(out_dtype) * is_var_f.to(out_dtype), v_flags.to(out_dtype)],
         dim=1,
     )
-    ent_delta = (
-        cm.power_in(pw_in)
-        + cm.var_in(var_in_t)
-        + cm.card_in(card_feat.to(out_dtype))
-        + cm.relic_in(relic_feat.to(out_dtype))
-        + cm.potion_in(potion_feat.to(out_dtype))
-        + cm.creature_in(cr_feat.to(out_dtype))
-        + cm.forecast_fix_in(st["fc_feats"].to(out_dtype))
-        + cm.map_dp_in(map_dp_feat.to(out_dtype))
-        + cm.option_in(option_feat.to(out_dtype))
+    ent_delta = cm.project_entity_features(
+        pw_in,
+        var_in_t,
+        card_feat,
+        relic_feat,
+        potion_feat,
+        cr_feat,
+        st["fc_feats"] if has_forecast else None,
+        map_dp_feat if has_map_nodes else None,
+        option_feat if has_options else None,
+        out_dtype,
     )
 
     # Uniform average over all active seats -> 100% invariant to seat permutation!
@@ -1154,6 +1163,8 @@ class TeamFeaturesModule(nn.Module):
         rel: Tensor,
         dest: Tensor,
         x: Tensor,
+        *,
+        seat_mech_bs: Tensor | None = None,
     ) -> Tensor:
         """Hook 1 (shared by Dense & Packed): SEAT_SCREEN, MEND target features, and per-seat mech."""
         tok_mask = batch["tok_mask"]
@@ -1294,8 +1305,9 @@ class TeamFeaturesModule(nn.Module):
             # --- 3. Per-seat mechanism summary on every Ent.SEAT row (multiplayer only) ---
             seat_mech_row: Tensor | None = None
             if clean_mech is not None:
-                st = _compute_per_seat_mech_state(clean_mech, self._fc_dmg_slots, types, raw, rel, dest, B, T)
-                seat_mech_bs = st["seat_mech_bs"]  # [B, 4, 88]
+                if seat_mech_bs is None:
+                    st = _compute_per_seat_mech_state(clean_mech, self._fc_dmg_slots, types, raw, rel, dest, B, T)
+                    seat_mech_bs = st["seat_mech_bs"]  # [B, 4, 88]
                 s_mp_ok = s_ok & is_mp_b[b_tok]
                 seat_mech_row = seat_mech_bs[b_tok, seat_id_tok.clamp(0, N_SEATS_MAX - 1)] * s_mp_ok.float().unsqueeze(-1)
 
@@ -1318,8 +1330,12 @@ class TeamFeaturesModule(nn.Module):
         g_idx: Tensor,
         B: int,
         T: int,
-    ) -> Tensor:
+        *,
+        has_options: bool = True,
+    ) -> Tensor | None:
         """Hook 2 (shared by Dense & Packed): Treasure / Option specific voter identity & seat binding."""
+        if not has_options:
+            return None
         BT = B * T
         d = P_tok.shape[1]
         dev = P_tok.device
@@ -1432,6 +1448,8 @@ def attach_team_features(net: nn.Module, layout: TokenLayout) -> TeamFeaturesMod
     net.decoder.register_forward_hook(_decoder_aux_hook)
 
     # Hook 1: replace CleanGeneralMech.forward with seat-permutation-symmetric variant (no state_dict key changes)
+    # Single-forward handoff avoids recomputing `_compute_per_seat_mech_state` in `extra_entity_delta`.
+    seat_mech_handoff: list[tuple[Any, ...]] = []
     cm: CleanGeneralMech | None = getattr(net, "clean_mech", None)
     if cm is not None:
         def _sym_clean_mech_forward(
@@ -1443,8 +1461,31 @@ def attach_team_features(net: nn.Module, layout: TokenLayout) -> TeamFeaturesMod
             B: int,
             T: int,
             out_dtype: torch.dtype,
+            *,
+            has_map_nodes: bool = True,
+            has_options: bool = True,
+            has_forecast: bool = True,
         ) -> tuple[Tensor, Tensor, Tensor]:
-            return forward_symmetric_clean_mech(cm, tf._fc_dmg_slots, types, raw, rel, edges, dest, B, T, out_dtype)
+            state_box: dict[str, Any] = {}
+            out = forward_symmetric_clean_mech(
+                cm,
+                tf._fc_dmg_slots,
+                types,
+                raw,
+                rel,
+                edges,
+                dest,
+                B,
+                T,
+                out_dtype,
+                has_map_nodes=has_map_nodes,
+                has_options=has_options,
+                has_forecast=has_forecast,
+                state_out=state_box,
+            )
+            seat_mech_handoff.clear()
+            seat_mech_handoff.append((types, raw, rel, dest, B, T, state_box["seat_mech_bs"]))
+            return out
 
         cm.forward = _sym_clean_mech_forward  # type: ignore[method-assign]
 
@@ -1457,7 +1498,20 @@ def attach_team_features(net: nn.Module, layout: TokenLayout) -> TeamFeaturesMod
         dest: Tensor,
         x: Tensor,
     ) -> Tensor:
-        return tf.extra_entity_delta(cm, batch, types, raw, rel, dest, x)
+        cached_seat_mech: Tensor | None = None
+        if seat_mech_handoff:
+            c_types, c_raw, c_rel, c_dest, c_b, c_t, c_sm = seat_mech_handoff.pop()
+            b_cur, t_cur = int(batch["tok_mask"].shape[0]), int(batch["tok_mask"].shape[1])
+            if (
+                c_types is types
+                and c_raw is raw
+                and c_rel is rel
+                and c_dest is dest
+                and c_b == b_cur
+                and c_t == t_cur
+            ):
+                cached_seat_mech = c_sm
+        return tf.extra_entity_delta(cm, batch, types, raw, rel, dest, x, seat_mech_bs=cached_seat_mech)
 
     net.extra_entity_delta = _extra_entity_delta  # type: ignore[method-assign]
 
@@ -1470,8 +1524,10 @@ def attach_team_features(net: nn.Module, layout: TokenLayout) -> TeamFeaturesMod
         g_idx: Tensor,
         B: int,
         T: int,
-    ) -> Tensor:
-        return tf.extra_token_delta(batch, P_tok, tok_types, tok_raw, g_idx, B, T)
+        *,
+        has_options: bool = True,
+    ) -> Tensor | None:
+        return tf.extra_token_delta(batch, P_tok, tok_types, tok_raw, g_idx, B, T, has_options=has_options)
 
     net.extra_token_delta = _extra_token_delta  # type: ignore[method-assign]
 

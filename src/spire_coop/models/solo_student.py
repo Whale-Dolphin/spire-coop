@@ -288,7 +288,8 @@ class SpireToE2EStudent(nn.Module):
         self.bf16 = False
         self.amp_dtype = torch.bfloat16
         self.bag_atomic = False
-        self._eval_static_cache: tuple[torch.device, torch.dtype, Tensor] | None = None
+        self._eval_static_cache: tuple[torch.device, torch.dtype, int, Tensor] | None = None
+        self._eval_table_cache: tuple[torch.device, torch.dtype, int, int, Tensor] | None = None
 
         d = self.cfg.dim
         d_id = self.cfg.d_id
@@ -451,17 +452,46 @@ class SpireToE2EStudent(nn.Module):
 
     def train(self, mode: bool = True) -> "SpireToE2EStudent":
         self._eval_static_cache = None
+        self._eval_table_cache = None
         return super().train(mode)
+
+    def _load_from_state_dict(self, *args: Any, **kwargs: Any) -> None:
+        self._eval_static_cache = None
+        self._eval_table_cache = None
+        super()._load_from_state_dict(*args, **kwargs)
+
+    def _static_version_sig(self) -> int:
+        return sum(-1 if p.is_inference() else int(p._version) for p in self.static.parameters())
 
     def _get_static_rows(self, like: Tensor) -> Tensor:
         if (not self.training) and (not torch.is_grad_enabled()):
+            sver = self._static_version_sig()
             c = self._eval_static_cache
-            if c is not None and c[0] == like.device and c[1] == like.dtype:
-                return c[2]
+            if c is not None and c[0] == like.device and c[1] == like.dtype and c[2] == sver:
+                return c[3]
             rows = self.static(like)
-            self._eval_static_cache = (like.device, like.dtype, rows)
+            self._eval_static_cache = (like.device, like.dtype, sver, rows)
             return rows
         return self.static(like)
+
+    def _get_id_table(self) -> Tensor:
+        w = self.ids.weight
+        if (not self.training) and (not torch.is_grad_enabled()):
+            wver = -1 if w.is_inference() else int(w._version)
+            sver = self._static_version_sig()
+            c = self._eval_table_cache
+            if (
+                c is not None
+                and c[0] == w.device
+                and c[1] == w.dtype
+                and c[2] == wver
+                and c[3] == sver
+            ):
+                return c[4]
+            tbl = torch.cat([w, self._get_static_rows(w)], dim=0)
+            self._eval_table_cache = (w.device, w.dtype, wver, sver, tbl)
+            return tbl
+        return torch.cat([w, self._get_static_rows(w)], dim=0)
 
     def _autocast(self, device: torch.device, bf16: bool | None) -> torch.autocast:
         on = self.bf16 if bf16 is None else bool(bf16)
@@ -513,7 +543,7 @@ class SpireToE2EStudent(nn.Module):
             drop = self.id_droppable[ids] & (torch.rand(ids.shape[0], 1, device=ids.device) < p_drop)
             ids = ids.masked_fill(drop, 0)
 
-        table = torch.cat([self.ids.weight, self._get_static_rows(self.ids.weight)], dim=0)
+        table = self._get_id_table()
         e_id = embedding_bag_sum(ids, table, self.bag_atomic)
         x = self.in_proj(torch.cat([e_id, wide.to(e_id.dtype)], dim=1)) + self.type_emb(dec_types)
 

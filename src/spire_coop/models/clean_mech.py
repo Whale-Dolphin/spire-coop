@@ -856,8 +856,80 @@ class CleanGeneralMech(nn.Module):
         self.option_in = nn.Linear(OPTION_IN_DIM, d_model, bias=False)
         self.global_in = nn.Linear(GLOBAL_IN_DIM, d_model, bias=False)
         self.global_post = nn.Linear(GLOBAL_IN_DIM, d_model, bias=False)
+        self._eval_fused_w_cache: dict[tuple[Any, ...], Tensor] = {}
 
         self._reset_deterministic(init_std)
+
+    def train(self, mode: bool = True) -> "CleanGeneralMech":
+        self._eval_fused_w_cache.clear()
+        return super().train(mode)
+
+    def _load_from_state_dict(self, *args: Any, **kwargs: Any) -> None:
+        self._eval_fused_w_cache.clear()
+        super()._load_from_state_dict(*args, **kwargs)
+
+    def project_entity_features(
+        self,
+        pw_in: Tensor,
+        var_in_t: Tensor,
+        card_feat: Tensor,
+        relic_feat: Tensor,
+        potion_feat: Tensor,
+        cr_feat: Tensor,
+        fc_feats: Tensor | None,
+        map_dp_feat: Tensor | None,
+        option_feat: Tensor | None,
+        out_dtype: torch.dtype,
+    ) -> Tensor:
+        """Fuse all active bias-free entity projections into one GEMM (0.0 semantic drift)."""
+        feats: list[Tensor] = [
+            pw_in,
+            var_in_t,
+            card_feat.to(out_dtype),
+            relic_feat.to(out_dtype),
+            potion_feat.to(out_dtype),
+            cr_feat.to(out_dtype),
+        ]
+        weights: list[Tensor] = [
+            self.power_in.weight,
+            self.var_in.weight,
+            self.card_in.weight,
+            self.relic_in.weight,
+            self.potion_in.weight,
+            self.creature_in.weight,
+        ]
+        mask_bits = 0
+        if fc_feats is not None:
+            feats.append(fc_feats.to(out_dtype))
+            weights.append(self.forecast_fix_in.weight)
+            mask_bits |= 1
+        if map_dp_feat is not None:
+            feats.append(map_dp_feat.to(out_dtype))
+            weights.append(self.map_dp_in.weight)
+            mask_bits |= 2
+        if option_feat is not None:
+            feats.append(option_feat.to(out_dtype))
+            weights.append(self.option_in.weight)
+            mask_bits |= 4
+
+        x_cat = torch.cat(feats, dim=1)
+        if (not self.training) and (not torch.is_grad_enabled()):
+            w0 = weights[0]
+            key = (
+                mask_bits,
+                w0.device,
+                out_dtype,
+                tuple(-1 if w.is_inference() else int(w._version) for w in weights),
+            )
+            w_cat = self._eval_fused_w_cache.get(key)
+            if w_cat is None:
+                if len(self._eval_fused_w_cache) >= 16:
+                    self._eval_fused_w_cache.clear()
+                w_cat = torch.cat([w.to(out_dtype) for w in weights], dim=1)
+                self._eval_fused_w_cache[key] = w_cat
+            return torch.nn.functional.linear(x_cat, w_cat)
+        w_cat = torch.cat(weights, dim=1)
+        return torch.nn.functional.linear(x_cat, w_cat.to(out_dtype))
 
     def _reset_deterministic(self, init_std: float) -> None:
         g = torch.Generator().manual_seed(CLEAN_MECH_INIT_SEED)
@@ -1502,6 +1574,10 @@ class CleanGeneralMech(nn.Module):
         B: int,
         T: int,
         out_dtype: torch.dtype,
+        *,
+        has_map_nodes: bool = True,
+        has_options: bool = True,
+        has_forecast: bool = True,
     ) -> tuple[Tensor, Tensor, Tensor]:
         """Compute clean general mech residuals:
         Returns `(ent_delta (M, d), global_pre_delta (B, d), global_post_delta (B, d))`."""
@@ -1521,16 +1597,17 @@ class CleanGeneralMech(nn.Module):
             dim=1,
         )
 
-        ent_delta = (
-            self.power_in(pw_in)
-            + self.var_in(var_in_t)
-            + self.card_in(f["card_feat"].to(out_dtype))
-            + self.relic_in(f["relic_feat"].to(out_dtype))
-            + self.potion_in(f["potion_feat"].to(out_dtype))
-            + self.creature_in(f["cr_feat"].to(out_dtype))
-            + self.forecast_fix_in(f["fc_feats"].to(out_dtype))
-            + self.map_dp_in(f["map_dp_feat"].to(out_dtype))
-            + self.option_in(f["option_feat"].to(out_dtype))
+        ent_delta = self.project_entity_features(
+            pw_in,
+            var_in_t,
+            f["card_feat"],
+            f["relic_feat"],
+            f["potion_feat"],
+            f["cr_feat"],
+            f["fc_feats"] if has_forecast else None,
+            f["map_dp_feat"] if has_map_nodes else None,
+            f["option_feat"] if has_options else None,
+            out_dtype,
         )
 
         g_in = torch.cat(

@@ -90,8 +90,11 @@ class Varlen:
         self.cu_q, self.cu_k, self.max_q, self.max_k = cu_q, cu_k, int(max_q), int(max_k)
         self.n_q, self.n_k, self.mode = int(n_q), int(n_k), mode
         self._rc: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
+        self._keep: torch.Tensor | None = None
 
     def _row_col(self, which: str) -> tuple[torch.Tensor, torch.Tensor]:
+        if which == "k" and self.cu_k is self.cu_q and self.n_k == self.n_q:
+            which = "q"
         if which not in self._rc:
             cu, n = (self.cu_q, self.n_q) if which == "q" else (self.cu_k, self.n_k)
             cu = cu.long()
@@ -101,6 +104,13 @@ class Varlen:
             )
             self._rc[which] = (row, torch.arange(n, device=cu.device) - cu[row])
         return self._rc[which]
+
+    def _keep_mask(self, device: torch.device) -> torch.Tensor:
+        if self._keep is None or self._keep.device != device:
+            n_k = self.cu_k.long().diff()
+            keep = torch.arange(self.max_k, device=device)[None, :] < n_k[:, None]
+            self._keep = keep[:, None, None, :]
+        return self._keep
 
     def __call__(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         """`q` `[n_q, H, d]`, `k` and `v` `[n_k, H, d]` -> `[n_q, H, d]`."""
@@ -113,19 +123,24 @@ class Varlen:
 
             return varlen_attn(q, k, v, self.cu_q, self.cu_k, self.max_q, self.max_k)
         b = self.cu_q.shape[0] - 1
+        if b == 1 and self.n_q == self.max_q and self.n_k == self.max_k:
+            ap = F.scaled_dot_product_attention(
+                q.unsqueeze(0).transpose(1, 2),
+                k.unsqueeze(0).transpose(1, 2),
+                v.unsqueeze(0).transpose(1, 2),
+            )
+            return ap.transpose(1, 2).squeeze(0)
         rq, cq = self._row_col("q")
         rk, ck = self._row_col("k")
         qp = q.new_zeros((b, self.max_q, *q.shape[1:]))
         kp = k.new_zeros((b, self.max_k, *k.shape[1:]))
         vp = v.new_zeros((b, self.max_k, *v.shape[1:]))
         qp[rq, cq], kp[rk, ck], vp[rk, ck] = q, k, v
-        n_k = self.cu_k.long().diff()
-        keep = torch.arange(self.max_k, device=q.device)[None, :] < n_k[:, None]
         ap = F.scaled_dot_product_attention(
             qp.transpose(1, 2),
             kp.transpose(1, 2),
             vp.transpose(1, 2),
-            attn_mask=keep[:, None, None, :],
+            attn_mask=self._keep_mask(q.device),
         )
         return ap.transpose(1, 2)[rq, cq]
 
