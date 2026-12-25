@@ -1,0 +1,65 @@
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from spire_coop.evaluation import global_eval as ev
+
+
+def test_refill_preserves_slot_and_policy_replies(monkeypatch, tmp_path):
+    batches = []
+    closed = []
+
+    class Vocab(dict):
+        game_version = "test"
+        hash = 1
+
+    class Policy:
+        vocab = Vocab(rest_option=SimpleNamespace(index={}))
+
+        def rank(self, frames):
+            batches.append([frame.idx for frame in frames])
+            return np.log([[0.25, 0.75]] * len(frames))
+
+    def game(arm, ep, seats, policy, driver, *rest):
+        for _ in range([1, 3, 0, 2][ep["idx"]]):
+            probs = yield SimpleNamespace(idx=ep["idx"], sample=SimpleNamespace(n_actions=2))
+            np.testing.assert_allclose(probs, [0.25, 0.75])
+        return dict(ep, arm=arm, outcome="win", slot=driver)
+
+    monkeypatch.setattr(ev, "GlobalPolicy", lambda *a, **kw: Policy())
+    monkeypatch.setattr(ev, "Catalog", SimpleNamespace(load=lambda *a: Vocab()))
+    for name in ("_load_mp_only_card_ids", "build_mp_coop_catalog", "load_card_target_types"):
+        monkeypatch.setattr(ev, name, lambda *a: None)
+    monkeypatch.setattr(
+        ev, "HostProcess", lambda cfg: SimpleNamespace(name=cfg.name, close=lambda: closed.append(cfg.name))
+    )
+    monkeypatch.setattr(ev, "MultiplayerEnv", lambda host, *a, **kw: host.name)
+    monkeypatch.setattr(ev, "JointCombatDriver", lambda name: name)
+    monkeypatch.setattr(ev, "play", game)
+    ck = tmp_path / "weights"
+    ck.write_bytes(b"model")
+    args = ["--ckpt", str(ck), "--games", "4", "--seats", "4", "--batch-size", "2", "--refill", "--out-dir"]
+    out = tmp_path / "first"
+    ev.main([*args, str(out)])
+    assert batches == [[0, 1], [3, 1], [3, 1]]
+    assert len(closed) == 2
+    rows = list(map(json.loads, (out / "games_s4.jsonl").read_text().splitlines()))
+    assert [r["idx"] for r in rows] == [0, 1, 2, 3]
+    assert rows[0]["slot"] == rows[2]["slot"] == rows[3]["slot"]
+    lane = out / "lane-0.jsonl"
+    lane.write_text(json.dumps(rows[1]) + "\n" + '{"idx":')
+    batches.clear()
+    resumed = tmp_path / "second"
+    ev.main([*args, str(resumed), "--resume-from", str(out)])
+    assert all(1 not in batch for batch in batches)
+    assert json.loads((resumed / "summary_s4.json").read_text())["resumed"] == 1
+    with lane.open("w") as f:
+        for _ in range(2):
+            print(json.dumps(rows[1]), file=f)
+    with pytest.raises(ValueError, match="duplicate"):
+        ev.main([*args, str(tmp_path / "duplicate"), "--resume-from", str(out)])
+    ck.write_bytes(b"other")
+    with pytest.raises(ValueError, match="checkpoint"):
+        ev.main([*args, str(tmp_path / "third"), "--resume-from", str(out)])

@@ -52,3 +52,32 @@ Defined in `pyproject.toml`:
 - `real_host`: spawns a real C# `SpireHost` binary (`SPIRE_HOST_CMD`).
 - `real_weights`: loads real `.pt` checkpoints (`SPIRE_SOLO_CKPT`, `SPIRE_MP_CKPT`).
 - `cuda`: requires an NVIDIA CUDA GPU.
+
+## Parallel four-seat Global B2 evaluation
+
+Use a frozen panel and a fresh output directory for each attempt. Each spawned
+process owns a policy replica on the selected device and up to `--batch-size`
+game hosts. Start with two processes and check memory and CPU headroom before
+increasing concurrency. Set the usual vocabulary and host environment variables.
+
+```bash
+OMP_NUM_THREADS=1 DOTNET_PROCESSOR_COUNT=1 python scripts/eval_global.py \
+  --ckpt "$MODEL" --seats 4 --games 1000 --seed-file "$PANEL" \
+  --device cuda --packed --processes 2 --batch-size 16 --refill \
+  --out-dir runs/eval-a
+```
+
+Processes take alternating panel indices. With `--refill` a freed slot starts
+the next game immediately while longer games keep their own host and menu state.
+The default single-process mode without refill keeps fixed batches.
+
+Parallel runs flush completed games to `lane-*.jsonl`. To recover after an
+interruption, repeat the command with `--resume-from runs/eval-a` and a new
+`--out-dir runs/eval-b`. The evaluator checks the model digest, panel, seat count,
+device, packed mode and host command. Keep the engine and vocab files unchanged.
+It reuses wins and losses, ignores a truncated final line and rejects duplicates.
+The final games file follows panel order. Compare `new_valid_per_minute` in the
+summary across fresh runs, including startup and the final games. For paired
+win rates use the same valid seeds and lineups across models. A 1,000-game
+request can yield fewer valid pairs if a host fails. Batch composition can
+affect floating-point ties, so keep the schedule consistent across arms.

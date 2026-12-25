@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
+import multiprocessing
+import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -198,27 +202,61 @@ def play(
     return rec
 
 
-@torch.inference_mode()
 def evaluate_batch(policy, episodes):
-    pending = [(episode, None) for episode in episodes]
-    records = []
+    return sorted(_roll(policy, episodes, lambda slot: None), key=lambda record: record["idx"])
+
+
+def _roll(policy, episodes, refill):
+    pending = [(slot, ep, None) for slot, ep in enumerate(episodes)]
     while pending:
         active = []
         frames = []
-        for episode, reply in pending:
-            try:
-                frames.append(episode.send(reply))
-                active.append(episode)
-            except StopIteration as result:
-                records.append(result.value)
+        for slot, episode, reply in pending:
+            while episode is not None:
+                try:
+                    with torch.inference_mode():
+                        frame = episode.send(reply)
+                except StopIteration as result:
+                    yield result.value
+                    episode, reply = refill(slot), None
+                else:
+                    frames.append(frame)
+                    active.append((slot, episode))
+                    break
         if not active:
-            break
-        rows = policy.rank(frames)
-        pending = [
-            (ep, np.exp(row[: frame.sample.n_actions]))
-            for ep, row, frame in zip(active, rows, frames, strict=True)
-        ]
-    return sorted(records, key=lambda record: record["idx"])
+            return
+        with torch.inference_mode():
+            rows = policy.rank(frames)
+            pending = [
+                (slot, ep, np.exp(row[: frame.sample.n_actions]))
+                for (slot, ep), row, frame in zip(active, rows, frames, strict=True)
+            ]
+
+
+def _resume(path, seeds, fingerprint):
+    prior = {}
+    if (path / "panel.sha256").read_text().strip() != fingerprint:
+        raise ValueError("checkpoint or evaluation panel differs from prior run")
+    for file in sorted(path.glob("lane-*.jsonl")):
+        with file.open() as stream:
+            for line in stream:
+                if not line.endswith("\n"):
+                    break  # an interrupted write is not a completed game
+                row = json.loads(line)
+                i = row["idx"]
+                if (
+                    type(i) is not int
+                    or not 0 <= i < len(seeds)
+                    or i in prior
+                    or row["arm"] != "global"
+                    or row["seed"] != seeds[i]["seed"]
+                    or row["wire_int"] != seeds[i]["wire_int"]
+                    or row["lineup"] != seeds[i]["lineup"]
+                ):
+                    raise ValueError("invalid or duplicate evaluation record")
+                if row["outcome"] in ("win", "loss"):
+                    prior[i] = row
+    return prior
 
 
 def main(argv=None):
@@ -232,10 +270,65 @@ def main(argv=None):
     parser.add_argument("--seed-file", type=Path)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--packed", action="store_true")
+    parser.add_argument("--processes", type=int, default=1, help="independent policy processes per device")
+    parser.add_argument("--refill", action="store_true", help="start another game when a slot finishes")
+    parser.add_argument("--resume-from", type=Path, help="read completed games from a prior output directory")
     args = parser.parse_args(argv)
-    if min(args.games, args.batch_size) < 1:
-        parser.error("games and batch size must be positive")
+    if min(args.games, args.batch_size, args.processes) < 1:
+        parser.error("games, processes and batch size must be positive")
     seeds = make_seeds(args.games, args.seats, args.seed_file)
+    args.parallel = args.processes > 1 or args.refill or args.resume_from is not None
+    if not args.parallel:
+        records = _run_lane(args, 0, seeds)
+        summary = summarize_records(records, "global")
+        (args.out_dir / f"summary_s{args.seats}.json").write_text(json.dumps(summary, indent=2))
+        return
+    if len(seeds) != args.games or len({s["wire_int"] for s in seeds}) != len(seeds):
+        parser.error("expected exactly --games distinct panel seeds")
+    start = time.monotonic()
+    with args.ckpt.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256")
+    digest.update(
+        json.dumps([args.seats, args.packed, args.device, args.host_cmd, seeds], sort_keys=True).encode()
+    )
+    fingerprint = digest.hexdigest()
+    prior = _resume(args.resume_from, seeds, fingerprint) if args.resume_from else {}
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    games = args.out_dir / f"games_s{args.seats}.jsonl"
+    if games.exists() or any(args.out_dir.glob("lane-*.jsonl")):
+        parser.error("use a fresh output directory")
+    with (args.out_dir / "panel.sha256").open("x") as out:
+        print(fingerprint, file=out)
+    records = list(prior.values())
+    if prior:
+        with (args.out_dir / "lane-prior.jsonl").open("x") as out:
+            for record in records:
+                print(json.dumps(record), file=out)
+    todo = [ep for ep in seeds if ep["idx"] not in prior]
+    count = min(args.processes, len(todo))
+    if count == 1:
+        records.extend(_run_lane(args, 0, todo))
+    elif count:
+        with ProcessPoolExecutor(count, mp_context=multiprocessing.get_context("spawn")) as pool:
+            futures = [pool.submit(_run_lane, args, i, todo[i::count]) for i in range(count)]
+            for future in futures:
+                records.extend(future.result())
+    records.sort(key=lambda r: r["idx"])
+    if [r["idx"] for r in records] != list(range(args.games)):
+        raise ValueError("incomplete evaluation")
+    with games.open("x") as out:
+        for record in records:
+            print(json.dumps(record), file=out)
+    summary = summarize_records(records, "global")
+    wall = time.monotonic() - start
+    valid = sum(r["outcome"] in ("win", "loss") for r in records) - len(prior)
+    summary.update(wall_s=wall, resumed=len(prior), new_valid_per_minute=60 * valid / wall)
+    (args.out_dir / f"summary_s{args.seats}.json").write_text(json.dumps(summary, indent=2))
+
+
+def _run_lane(args, lane, seeds):
+    if args.processes > 1:
+        torch.set_num_threads(1)
     policy = GlobalPolicy(args.device, args.ckpt, use_packed=args.packed)
     vocab = policy.vocab
     vdir = default_vocab_path().parent
@@ -276,30 +369,36 @@ def main(argv=None):
             host = HostProcess(
                 HostConfig(
                     command=(args.host_cmd,),
-                    name=f"global_{slot}",
+                    name=f"global_{lane}_{slot}",
                     reset_timeout=60,
                     step_timeout=30,
                     start_timeout=120,
                     expected_hashes=(int(vocab.hash), int(catalog.hash)),
-                    log_path=str(args.out_dir / f"host_{slot}.log"),
+                    log_path=str(args.out_dir / f"host_{lane}_{slot}.log"),
                 )
             )
             hosts.append(host)
             drivers.append(JointCombatDriver(MultiplayerEnv(host, vocab, cfg, rng_seed=EVAL_SEED_RNG)))
-        with (args.out_dir / f"games_s{args.seats}.jsonl").open("x") as out:
-            for i in range(0, len(seeds), args.batch_size):
-                episodes = [
-                    play("global", ep, args.seats, copy.copy(policy), drivers[j], ctx, True, 0)
-                    for j, ep in enumerate(seeds[i : i + args.batch_size])
-                ]
-                for record in evaluate_batch(policy, episodes):
+        remaining = iter(seeds)
+
+        def refill(slot):
+            ep = next(remaining, None)
+            if ep is not None:
+                return play("global", ep, args.seats, copy.copy(policy), drivers[slot], ctx, True, 0)
+
+        filename = f"lane-{lane}.jsonl" if args.parallel else f"games_s{args.seats}.jsonl"
+        with (args.out_dir / filename).open("x") as out:
+            while len(records) < len(seeds):
+                width = min(len(drivers), len(seeds) - len(records))
+                episodes = [refill(j) for j in range(width)]
+                batch = _roll(policy, episodes, refill) if args.refill else evaluate_batch(policy, episodes)
+                for record in batch:
                     records.append(record)
                     print(json.dumps(record), file=out, flush=True)
     finally:
         for host in hosts:
             host.close()
-    summary = summarize_records(records, "global")
-    (args.out_dir / f"summary_s{args.seats}.json").write_text(json.dumps(summary, indent=2))
+    return records
 
 
 if __name__ == "__main__":
