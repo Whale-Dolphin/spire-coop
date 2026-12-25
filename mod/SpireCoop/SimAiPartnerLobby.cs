@@ -397,7 +397,7 @@ internal static class SimAiPartnerLobby
             }
             else if (!SimMpM1Runtime.IsLauncherInstalled)
             {
-                SimToolbar.Instance.SetNote(L10n.T("AI engine not installed yet — click \"Download AI Installer\" on the top-right bar."));
+                SimToolbar.Instance.SetNote(L10n.T("AI engine not installed yet — click \"Copy download link\" on the top-right bar."));
             }
         }
 #endif

@@ -4,7 +4,7 @@ Players install BaseLib and SpireCoop through Steam Workshop. Hosts independentl
 
 ## Workshop build
 
-Build with `dotnet build mod/SpireCoop/SpireCoop.csproj -c Release -p:SpireCoopWorkshop=true -p:SpireCoopSkipDeploy=true` using the normal game and SpireHost references. Stage only this build of SpireCoop.dll for Steam. The Workshop build uses ModHelper.OpenLink for HTTPS and never launches the desktop companion. Keep its item ID and upload receipt with the private workspace for updates.
+Build with `dotnet build mod/SpireCoop/SpireCoop.csproj -c Release -p:SpireCoopWorkshop=true -p:SpireCoopSkipDeploy=true` using the normal game and SpireHost references. Stage only this build of SpireCoop.dll for Steam. The Workshop build shows a selectable HTTPS address and copies it on request. It never launches the desktop companion. Keep its item ID and upload receipt with the private workspace for updates.
 
 ## Build GitHub assets locally
 

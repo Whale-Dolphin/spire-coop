@@ -90,6 +90,6 @@ internal static partial class ZhText
         ("Initializing local SpireCoop AI engine… It will connect automatically in a few seconds.", "正在自动初始化本地 SpireCoop AI 引擎… 数秒后将自动连接。"),
         ("SpireCoop AI engine is installed but currently asleep. Click \"Start AI Engine\" on the top-right bar to wake it automatically.", "本机已安装 SpireCoop AI 引擎（当前待机中）。点击右上角「启动 AI 引擎」即可自动唤醒连接。"),
         ("SpireCoop Launcher version mismatch ({0}). Restart the Launcher to auto-update, or download the latest release: {1}", "SpireCoop 启动器版本不兼容（{0}）。请重启启动器自动更新，或前往下载最新版：{1}"),
-        ("Local AI engine not installed yet ({0}). Only the host needs it (co-op friends need nothing).\nClick \"Download AI Installer\" on the top-right bar to download and double-click the install script ({1}).", "本机尚未安装 AI 引擎（{0}）。仅房主需要安装，联机好友零配置即可加入。\n请点击右上角「下载 AI 安装脚本」下载并双击运行安装脚本（{1}）。"),
+        ("Local AI engine not installed yet ({0}). Only the host needs it (co-op friends need nothing).\nClick \"Copy download link\" and paste the link into your browser. {1}", "本机尚未安装 AI 引擎（{0}）。仅房主需要安装，联机好友零配置即可加入。\n点击「复制下载链接」，粘贴到浏览器下载。{1}"),
     };
 }

@@ -31,7 +31,7 @@ Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=37
 | No SpireCoop yet | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Includes the Mod, Step 112 weights, launcher and both runtimes |
 | Subscribed to SpireCoop on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Downloads the weights and sets up the AI runtime. Steam manages the Mod |
 
-Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts start SpireCoop Launcher or Start-SpireCoop.command on the desktop and the game connects automatically.
+Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts can choose **Copy download link** on the main menu and paste it into a browser. For later sessions, start SpireCoop Launcher or Start-SpireCoop.command on the desktop and the game connects automatically.
 
 Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and reuses verified Step 112 weights.
 

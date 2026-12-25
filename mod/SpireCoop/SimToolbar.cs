@@ -405,11 +405,11 @@ internal sealed class SimToolbar
         row.AddChild(_stop);
 
 #if SPIRE_MP_M1
-        _setupLauncher = SimUiKit.MakeButton(L10n.T("Download AI Installer"),
+        _setupLauncher = SimUiKit.MakeButton(L10n.T("Copy download link"),
 #if SPIRE_WORKSHOP
             L10n.T("Only the host needs the desktop AI launcher."),
 #else
-            L10n.T("Local AI engine is not running (host only). Click to start it or download the double-click installer script."),
+            L10n.T("Local AI engine is not running (host only). Click to start it or copy the installer link."),
 #endif
             OnSetupLauncherPressed, SetHint);
         SimUiKit.SetLit(_setupLauncher, SpireCoopTheme.Gold);
@@ -565,7 +565,7 @@ internal sealed class SimToolbar
                 new(L10n.T("Help  (F1)"), L10n.T("What everything does (F1)"), SimActions.ToggleHelp),
                 new(L10n.T("Settings"), L10n.T("Mod settings -- works mid-run (the main-menu page is run-locked)"), SimSettingsPanel.Instance.Toggle),
 #if SPIRE_MP_M1
-                new(L10n.T("Download AI Installer"), L10n.T("Open the SpireCoop download page to get the double-click installer script"), OpenLauncherDownload),
+                new(L10n.T("Copy download link"), L10n.T("Copy the AI installer link to paste into your browser"), CopyInstallerLink),
 #if !SPIRE_WORKSHOP
                 new(L10n.T("Copy AI Launcher setup"), L10n.T("Copy the one-line Windows/macOS installer command (or Releases URL) for the local AI Launcher"), CopyLauncherSetupCommand),
 #endif
@@ -708,13 +708,14 @@ internal sealed class SimToolbar
 #endif
             return;
         }
-        OpenLauncherDownload();
+        CopyInstallerLink();
     }
 
-    private void OpenLauncherDownload()
+    private void CopyInstallerLink()
     {
-        SimMpM1Runtime.OpenLauncherDownloadPage();
-        string msg = L10n.T("Opened SpireCoop download page! Download and double-click the install script — the game connects automatically once installed.");
+        string msg = SimMpM1Runtime.TryCopyInstallerLink()
+            ? SimMpM1Runtime.LinkCopiedHint
+            : L10n.F("Copy this address manually: {0}", SimMpM1Runtime.WorkshopInstallerUrl);
         SetNote(msg);
         SimActionLog.Note(msg);
     }
@@ -788,8 +789,10 @@ internal sealed class SimToolbar
                 L10n.T("Help  (F1)"),
                 L10n.T("Settings"),
 #if SPIRE_MP_M1
-                L10n.T("Download AI Installer"),
+                L10n.T("Copy download link"),
+#if !SPIRE_WORKSHOP
                 L10n.T("Copy AI Launcher setup"),
+#endif
 #endif
                 L10n.T("Report a bug  (Ctrl+Shift+B)"),
             };
@@ -1053,7 +1056,7 @@ internal sealed class SimToolbar
                 }
                 else
                 {
-                    SetText(_setupLauncher!, L10n.T("↓ Download AI Installer"));
+                    SetText(_setupLauncher!, L10n.T("Copy download link"));
                     SetDisabled(_setupLauncher, false);
                     Lit(_setupLauncher!, SpireCoopTheme.Gold);
                 }

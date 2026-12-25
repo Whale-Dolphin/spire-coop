@@ -253,16 +253,37 @@ internal static class SimMpM1Runtime
     public static bool TriggerPartnerGo() => _controller?.TriggerPartnerGo() ?? false;
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
-    public const string ReleasesLatestUrl = "https://github.com/Whale-Dolphin/spire-coop/releases/latest";
-    public const string WorkshopInstallerUrl = ReleasesLatestUrl + "/download/SpireCoop-Workshop.zip";
+    public const string WorkshopInstallerUrl =
+        "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.3/SpireCoop-Workshop.zip";
+
+    // The Steam overlay can prompt for an empty filename on ZIP links.
+    // Only write to the clipboard in response to an explicit button press.
+    public static bool TryCopyInstallerLink()
+    {
+        try
+        {
+            if (!Godot.DisplayServer.HasFeature(Godot.DisplayServer.Feature.Clipboard))
+            {
+                return false;
+            }
+            Godot.DisplayServer.ClipboardSet(WorkshopInstallerUrl);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"Could not copy installer link ({ex.Message}).");
+            return false;
+        }
+    }
+
+    public static string LinkCopiedHint =>
+        L10n.T("Link copied. Paste it into your browser to download the ZIP.");
+
 #if SPIRE_WORKSHOP
     // Workshop rule 2: the player starts the companion separately. Only reconnect over loopback.
     public static string StartHint => Godot.OS.GetName() == "macOS"
         ? L10n.T("Double-click Start-SpireCoop.command on your desktop.")
         : L10n.T("Double-click SpireCoop Launcher on your desktop.");
-
-    public static void OpenLauncherDownloadPage() =>
-        MegaCrit.Sts2.Core.Modding.ModHelper.OpenLink(WorkshopInstallerUrl);
 
     public static bool TryAutoWakeLauncher(string reason, bool force = false) => false;
 #else
@@ -271,23 +292,6 @@ internal static class SimMpM1Runtime
         "irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex";
     public const string MacInstallCommand =
         "curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash";
-    /// <summary>Open the GitHub Releases download page directly in the player's browser
-    /// via Godot's native OS.ShellOpen (zero Process.Start, zero PowerShell required).</summary>
-    public static void OpenLauncherDownloadPage()
-    {
-        try
-        {
-            if (Godot.OS.ShellOpen(WorkshopInstallerUrl) != Godot.Error.Ok)
-            {
-                Godot.OS.ShellOpen(ReleasesLatestUrl);
-            }
-            ModLog.Info($"Requested Workshop installer: {WorkshopInstallerUrl}");
-        }
-        catch (Exception ex)
-        {
-            ModLog.Warn($"Could not open download page ({ex.Message}); URL: {ReleasesLatestUrl}");
-        }
-    }
 
     /// <summary>Silently wake an already-installed SpireCoop AI runtime via the OS-registered
     /// `spirecoop://start` URI scheme (pure Godot OS.ShellOpen, zero Process.Start / P/Invoke).
@@ -399,9 +403,9 @@ internal static class SimMpM1Runtime
             }
             // The mod never starts external processes (Workshop rules): guide the host cleanly.
             return L10n.F(
-                "Local AI engine not installed yet ({0}). Only the host needs it (co-op friends need nothing).\nClick \"Download AI Installer\" on the top-right bar to download and double-click the install script ({1}).",
+                "Local AI engine not installed yet ({0}). Only the host needs it (co-op friends need nothing).\nClick \"Copy download link\" and paste the link into your browser. {1}",
                 port,
-                ReleasesUrl);
+                WorkshopInstallerUrl);
         }
         return "";
     }

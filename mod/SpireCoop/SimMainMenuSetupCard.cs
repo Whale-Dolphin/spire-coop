@@ -1,14 +1,7 @@
 // SimMainMenuSetupCard.cs -- Main-menu first-launch welcome & AI runtime status card.
 //
-// Gives Steam Workshop players a zero-PowerShell, point-and-click onboarding flow right on
-// the Slay the Spire 2 main menu:
-//   * Not installed yet: sleek bottom-right card explaining that only the host / 1P+AI needs
-//     the one-time local AI engine, with a one-click browser download button (OS.ShellOpen,
-//     0 Process.Start) and a persistent "I'm a co-op friend · Skip" dismiss button.
-//   * Installed, standby / waking: compact unobtrusive status pill ("SpireCoop AI installed ·
-//     auto-starts in lobby") with an optional one-click "Warm up now" trigger (spirecoop://start).
-//   * Connected & ready: compact emerald pill ("● SpireCoop AI ready · DirectML GPU") —
-//     automatically updates live on the main menu without restarting the game!
+// Hosts can copy the installer URL or select the address directly. The card
+// watches the local connection while the player sets up the launcher.
 
 using System;
 using System.IO;
@@ -34,7 +27,7 @@ internal sealed class SimMainMenuSetupCard
     private PanelContainer? _card;
     private VBoxContainer? _body;
     private string _renderedKey = "";
-    private string? _actionFeedback;
+    private bool? _linkCopied;
     private bool _dismissedInSession;
 
     private SimMainMenuSetupCard()
@@ -202,7 +195,11 @@ internal sealed class SimMainMenuSetupCard
             return;
         }
 
-        string stateKey = $"{L10n.Lang}|{connected}|{installed}|{waking}|{deviceLabel}|{_actionFeedback ?? ""}";
+        if (installed || connected)
+        {
+            _linkCopied = null;
+        }
+        string stateKey = $"{L10n.Lang}|{connected}|{installed}|{waking}|{deviceLabel}|{_linkCopied}";
         if (stateKey != _renderedKey)
         {
             _renderedKey = stateKey;
@@ -267,7 +264,6 @@ internal sealed class SimMainMenuSetupCard
                 {
                     if (SimMpM1Runtime.TryAutoWakeLauncher("main_menu_start_now", force: true))
                     {
-                        _actionFeedback = L10n.T("Starting local AI engine…");
                         _renderedKey = "";
                         Refresh();
                     }
@@ -297,15 +293,31 @@ internal sealed class SimMainMenuSetupCard
         _body.AddChild(SpireCoopTheme.MakeDivider());
 
         Label desc = SimUiKit.SmallLabel(
-            L10n.T("Install the local AI runtime once to play with AI teammates or host advice (double-click installer script, GPU accelerated, no Python needed). Co-op friends joining a host can skip."),
+            L10n.T("Hosts can copy this link into a browser, extract the ZIP and double-click Install-SpireCoop.bat (Windows) or Install-SpireCoop.command (Mac). Guests can skip this step."),
             SpireCoopTheme.TextPrimary, 13);
         desc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         desc.CustomMinimumSize = new Vector2(CardWidth - 28f, 0f);
         _body.AddChild(desc);
 
-        if (!string.IsNullOrEmpty(_actionFeedback))
+        var address = new RichTextLabel
         {
-            Label fb = SimUiKit.SmallLabel(_actionFeedback, SpireCoopTheme.Emerald, 12);
+            Text = SimMpM1Runtime.WorkshopInstallerUrl,
+            SelectionEnabled = true,
+            ContextMenuEnabled = true,
+            FitContent = true,
+            ScrollActive = false,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(CardWidth - 28f, 0f),
+        };
+        address.AddThemeFontSizeOverride("normal_font_size", 13);
+        address.AddThemeColorOverride("default_color", SpireCoopTheme.Cyan);
+        _body.AddChild(address);
+
+        if (_linkCopied is bool copied)
+        {
+            string message = copied ? SimMpM1Runtime.LinkCopiedHint
+                : L10n.T("Select the link above and copy it manually.");
+            Label fb = SimUiKit.SmallLabel(message, copied ? SpireCoopTheme.Emerald : SpireCoopTheme.Amber, 12);
             fb.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             fb.CustomMinimumSize = new Vector2(CardWidth - 28f, 0f);
             _body.AddChild(fb);
@@ -314,16 +326,14 @@ internal sealed class SimMainMenuSetupCard
         var actions = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         actions.AddThemeConstantOverride("separation", 8);
 
-        Button downloadBtn = SimUiKit.MakeButton($"↓ {L10n.T("Download Installer Script")}", "", () =>
+        Button copyBtn = SimUiKit.MakeButton(L10n.T("Copy download link"), "", () =>
         {
-            SimMpM1Runtime.OpenLauncherDownloadPage();
-            _actionFeedback = L10n.T("Download page opened! Double-click the install script to finish — this badge turns green automatically (no game restart needed).");
-            _renderedKey = "";
+            _linkCopied = SimMpM1Runtime.TryCopyInstallerLink();
             Refresh();
         });
-        SpireCoopTheme.StylePrimaryButton(downloadBtn, SpireCoopTheme.Gold);
-        downloadBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        actions.AddChild(downloadBtn);
+        SpireCoopTheme.StylePrimaryButton(copyBtn, SpireCoopTheme.Gold);
+        copyBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        actions.AddChild(copyBtn);
 
         Button skipBtn = SimUiKit.MakeButton(L10n.T("Friend · Skip"), "", () =>
         {
