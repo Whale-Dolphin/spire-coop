@@ -10,7 +10,7 @@ root = Path(sys.argv[1])
 parser = argparse.ArgumentParser()
 for option in ("dll", "manifest", "conf-template", "out-dir", "checkpoint", "vocab-json"):
     parser.add_argument("--" + option, type=Path, required=option not in ("checkpoint", "vocab-json"))
-parser.add_argument("--version", default="0.1.1")
+parser.add_argument("--version", default="0.1.3")
 parser.add_argument("--min-mod-version", default="0.1.0")
 args = parser.parse_args(sys.argv[2:])
 ver = args.version

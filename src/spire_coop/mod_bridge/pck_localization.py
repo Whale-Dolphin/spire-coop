@@ -36,8 +36,6 @@ class PckLocalizationError(RuntimeError):
 
 def _parse_library_folders(vdf_path: Path) -> list[Path]:
     """Extract Steam library roots from `libraryfolders.vdf` (preferring the one with STS2)."""
-    if not vdf_path.is_file():
-        return []
     try:
         text = vdf_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -117,14 +115,13 @@ def find_sts2_install_dir(explicit: str | Path | None = None) -> Path | None:
         candidates.append(game / "SlayTheSpire2.app/Contents/Resources")
 
     for cand in candidates:
-        if not cand.is_dir():
+        try:
+            for folder in (cand, cand / "SlayTheSpire2.app/Contents/Resources"):
+                if any((folder / name).is_file() for name in PCK_CANDIDATES):
+                    return folder
+        except OSError:
+            # A disconnected or restricted Steam library must not hide other installs.
             continue
-        for pck_name in PCK_CANDIDATES:
-            if (cand / pck_name).is_file():
-                return cand
-            nested = cand / "SlayTheSpire2.app/Contents/Resources"
-            if (nested / pck_name).is_file():
-                return nested
     return None
 
 

@@ -26,10 +26,12 @@ param(
     [switch]$NoStart,
     [string]$BundleDir = "",
     [string]$GameDir = "",
-    [string]$ManifestUrl = "https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/manifest.json"
+    [string]$ManifestUrl = "https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/configs/release.json"
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+$env:PYTHONUTF8 = "1"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Root = Join-Path $env:LOCALAPPDATA "SpireCoop"
@@ -65,7 +67,7 @@ function Write-InstalledMarker([string]$Version, [string]$PythonPath, [string]$D
     $markerPath = Join-Path $Root "installed.json"
     $obj = [ordered]@{
         schema = 1
-        version = if ($Version) { $Version } else { "0.1.1" }
+        version = if ($Version) { $Version } else { "0.1.3" }
         port = 19042
         device_hint = $DeviceHint
         protocol_registered = $ProtocolOk
@@ -77,7 +79,14 @@ function Write-InstalledMarker([string]$Version, [string]$PythonPath, [string]$D
 }
 
 function Get-FileSha256([string]$Path) {
-    return (Get-FileHash -Path $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
 }
 
 function Download-Verified([string]$Url, [string]$ExpectedSha, [string]$DestPath) {
@@ -102,26 +111,13 @@ $BundledRuntime = if ($BundleDir -and (Test-Path (Join-Path $BundleDir "runtime\
 $BundledApp = if ($BundleDir -and (Test-Path (Join-Path $BundleDir "app\spirecoop_launcher.py"))) { Join-Path $BundleDir "app" } else { "" }
 $BundledModels = if ($BundleDir -and (Test-Path (Join-Path $BundleDir "models"))) { Join-Path $BundleDir "models" } else { "" }
 
-# 1. Fetch latest release manifest.json (or use bundled manifest if offline in Full Bundle)
-$Manifest = $null
-try {
-    $Manifest = Invoke-RestMethod -Uri $ManifestUrl -TimeoutSec 15 -UseBasicParsing
-    Write-Host "[SpireCoop] Latest release: v$($Manifest.version)"
-} catch {
-    if ($BundledApp -and (Test-Path (Join-Path $BundledApp "manifest.json"))) {
-        Write-Host "[SpireCoop] Using bundled manifest.json (offline/GitHub Full Bundle)." -ForegroundColor Yellow
-        $Manifest = Get-Content (Join-Path $BundledApp "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    } else {
-        Write-Warning "[SpireCoop] Could not fetch $ManifestUrl ($($_.Exception.Message)); falling back to GitHub Releases API..."
-        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Whale-Dolphin/spire-coop/releases/latest" -TimeoutSec 15 -UseBasicParsing
-        $mAsset = $rel.assets | Where-Object { $_.name -eq "manifest.json" } | Select-Object -First 1
-        if ($mAsset) {
-            $Manifest = Invoke-RestMethod -Uri $mAsset.browser_download_url -TimeoutSec 15 -UseBasicParsing
-        } else {
-            throw "No manifest.json found in latest GitHub Release."
-        }
-    }
+# Keep each package paired with its own model and launcher on first run.
+if ($BundledApp -and (Test-Path (Join-Path $BundledApp "manifest.json"))) {
+    $Manifest = Get-Content (Join-Path $BundledApp "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+} else {
+    $Manifest = Invoke-RestMethod -Uri $ManifestUrl -TimeoutSec 30 -UseBasicParsing
 }
+if ($Manifest.sha256 -notmatch '^[0-9a-f]{64}$') { throw "Missing model SHA-256" }
 
 # 2. Layer 2: Portable GPU Runtime (DirectML DX12 GPU by default ~230 MB; -Cuda for full PyTorch CUDA 12.8; -Cpu for CPU-only)
 $UseCuda = [bool]$Cuda
@@ -144,6 +140,14 @@ foreach ($cand in @(
         $PythonExe = $cand
         break
     }
+}
+
+$RuntimeArchive = if ($BundleDir) { Join-Path $BundleDir "runtime-win-x64.tar.gz" } else { "" }
+if (-not $PythonExe -and -not $UseCuda -and $RuntimeArchive -and (Test-Path -LiteralPath $RuntimeArchive)) {
+    Write-Host "[SpireCoop] Unpacking Windows runtime..."
+    & tar.exe -xzf $RuntimeArchive -C $Root
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$RuntimeDir\python.exe")) { throw "Runtime extraction failed" }
+    $PythonExe = Join-Path $RuntimeDir "python.exe"
 }
 
 # Copy bundled runtime straight from GitHub Full Bundle if present (zero second download!)
@@ -199,23 +203,30 @@ if (-not $PythonExe) {
             New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
             $env:UV_INSTALL_DIR = $ToolsDir
             $env:INSTALLER_NO_MODIFY_PATH = "1"
-            Invoke-RestMethod -Uri "https://astral.sh/uv/install.ps1" -UseBasicParsing | Invoke-Expression
+            $uvZip = Join-Path $ToolsDir "uv.zip"
+            Download-Verified -Url $Manifest.uv_win_url -ExpectedSha $Manifest.uv_win_sha256 -DestPath $uvZip
+            & tar.exe -xf $uvZip -C $ToolsDir uv.exe
+            if ($LASTEXITCODE -ne 0) { throw "Failed to unpack uv.exe" }
         }
         $UvExe = $localUv
     }
     if (-not (Test-Path $UvExe)) {
-        throw "Failed to install uv. Please download SpireCoop-Full-win-x64.zip from GitHub Releases."
+        throw "Failed to install uv. Please download SpireCoop-Full.zip from GitHub Releases."
     }
     Write-Host "[SpireCoop] Creating isolated Python 3.12 runtime in $VenvDir (one-time)..." -ForegroundColor Cyan
     & $UvExe venv $VenvDir --python 3.12 --clear
+    if ($LASTEXITCODE -ne 0) { throw "Failed to prepare Python runtime" }
     $PythonExe = Join-Path $VenvDir "Scripts\python.exe"
     $TorchIdx = if ($UseCuda) { "https://download.pytorch.org/whl/cu128" } else { "https://download.pytorch.org/whl/cpu" }
     $ModeTag = if ($UseCuda) { "PyTorch CUDA 12.8" } elseif ($UseDml) { "PyTorch CPU + ONNX DirectML GPU (~230 MB)" } else { "PyTorch CPU (~180 MB)" }
     Write-Host "[SpireCoop] Installing $ModeTag + NumPy..." -ForegroundColor Cyan
     & $UvExe pip install --python $PythonExe torch --index-url $TorchIdx
+    if ($LASTEXITCODE -ne 0) { throw "Failed to prepare Python runtime" }
     & $UvExe pip install --python $PythonExe "numpy>=1.26"
+    if ($LASTEXITCODE -ne 0) { throw "Failed to prepare Python runtime" }
     if ($UseDml) {
         & $UvExe pip install --python $PythonExe onnx onnxruntime-directml
+        if ($LASTEXITCODE -ne 0) { throw "Failed to prepare Python runtime" }
     }
 }
 
@@ -266,6 +277,13 @@ if ($BundledApp) {
     $Manifest | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $AppDir "manifest.json") -Encoding UTF8
 }
 
+$ModelPath = Join-Path $ModelsDir ($Manifest.sha256 + ".pt")
+if (-not (Test-Path -LiteralPath $ModelPath) -or (Get-FileSha256 $ModelPath) -ne $Manifest.sha256) {
+    Download-Verified -Url $Manifest.url -ExpectedSha $Manifest.sha256 -DestPath $ModelPath
+}
+& $PythonExe -c "import torch,numpy"
+if ($LASTEXITCODE -ne 0) { throw "Python runtime check failed" }
+
 # 4. Write Start-SpireCoop.bat, register spirecoop:// auto-wake URI protocol, and write installed.json
 $StartBat = Join-Path $Root "Start-SpireCoop.bat"
 $BundledStartBat = if ($BundleDir -and (Test-Path (Join-Path $BundleDir "Start-SpireCoop.bat"))) { Join-Path $BundleDir "Start-SpireCoop.bat" } else { "" }
@@ -308,7 +326,8 @@ if (-not $NoShortcut) {
 Write-Host "[SpireCoop] Install complete! Future launches double-click 'SpireCoop Launcher' (auto-updates in <1s)." -ForegroundColor Green
 
 if (-not $NoStart) {
-    $launchArgs = @("-u", (Join-Path $AppDir "spirecoop_launcher.py"), "--install-mod", "--updated")
+    $launchArgs = @("-u", (Join-Path $AppDir "spirecoop_launcher.py"), "--updated", "--idle-exit-s", "300")
+    if ($BundledModels -or -not $BundledApp) { $launchArgs += "--install-mod" }
     if ($GameDir) {
         $launchArgs += @("--game-dir", $GameDir)
     }

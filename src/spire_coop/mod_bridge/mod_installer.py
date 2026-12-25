@@ -117,8 +117,6 @@ def _iter_workshop_item_dirs(steamapps_dir: Path | None) -> list[Path]:
     items: list[Path] = []
     seen: set[str] = set()
     for r in roots:
-        if not r.is_dir():
-            continue
         try:
             for child in sorted(r.iterdir()):
                 if child.is_dir():

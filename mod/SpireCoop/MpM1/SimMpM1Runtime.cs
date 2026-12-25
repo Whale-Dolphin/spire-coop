@@ -254,6 +254,7 @@ internal static class SimMpM1Runtime
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
     public const string ReleasesLatestUrl = "https://github.com/Whale-Dolphin/spire-coop/releases/latest";
+    public const string WorkshopInstallerUrl = ReleasesLatestUrl + "/download/SpireCoop-Workshop.zip";
     public const string AutoWakeUri = "spirecoop://start";
     public const string WinInstallCommand =
         "irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex";
@@ -266,8 +267,11 @@ internal static class SimMpM1Runtime
     {
         try
         {
-            Godot.OS.ShellOpen(ReleasesLatestUrl);
-            ModLog.Info($"Opened launcher download page: {ReleasesLatestUrl}");
+            if (Godot.OS.ShellOpen(WorkshopInstallerUrl) != Godot.Error.Ok)
+            {
+                Godot.OS.ShellOpen(ReleasesLatestUrl);
+            }
+            ModLog.Info($"Requested Workshop installer: {WorkshopInstallerUrl}");
         }
         catch (Exception ex)
         {

@@ -1,245 +1,83 @@
-name: Build Portable Runtime Bundles
-
+name: Build full installer from verified Workshop package
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: "Optional GitHub Release tag (e.g. v0.1.2) to attach portable bundles and update manifest.json"
-        required: false
-        default: ""
-  release:
-    types: [published]
+      release_id:
+        description: Draft release ID with SpireCoop-Workshop.zip already uploaded
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-app:
-    name: Build Layer-3 App Bundle (~150 KB)
-    runs-on: ubuntu-latest
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win-x64
+          - os: macos-15
+            platform: mac-arm64
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Package spirecoop-app.zip
-        shell: bash
-        run: |
-          mkdir -p dist/app
-          cp scripts/spirecoop_launcher.py LICENSE NOTICE README.md README.zh-CN.md pyproject.toml dist/app/
-          python3 - <<'PY'
-          import hashlib, shutil
-          from pathlib import Path
-          root = Path(".")
-          stage = Path("dist/app")
-          for pkg in ("src/spire_coop", "src/spire"):
-              for p in (root / pkg).rglob("*"):
-                  if p.is_file() and "__pycache__" not in p.parts and p.suffix in (".py", ".txt"):
-                      dst = stage / p.relative_to(root)
-                      dst.parent.mkdir(parents=True, exist_ok=True)
-                      shutil.copy2(p, dst)
-          shutil.make_archive("dist/spirecoop-app", "zip", stage)
-          digest = hashlib.sha256(Path("dist/spirecoop-app.zip").read_bytes()).hexdigest()
-          Path("dist/spirecoop-app.zip.sha256").write_text(f"{digest}  spirecoop-app.zip\n")
-          print(f"spirecoop-app.zip sha256={digest}")
-          PY
-      - uses: actions/upload-artifact@v4
+      - uses: astral-sh/setup-uv@v6
         with:
-          name: spirecoop-app
-          path: |
-            dist/spirecoop-app.zip
-            dist/spirecoop-app.zip.sha256
-
-  build-win-x64:
-    name: Build Windows x64 Portable Runtime & Launcher
-    needs: build-app
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: spirecoop-app
-          path: dist
-      - uses: astral-sh/setup-uv@v5
-      - name: Build standalone Python 3.12 + CPU PyTorch runtime
+          version: "0.11.7"
+          enable-cache: false
+      - name: Assemble and test Windows runtime
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $stage = Join-Path $PWD "portable_win"
-          $rt = Join-Path $stage "runtime"
-          $app = Join-Path $stage "app"
-          New-Item -ItemType Directory -Force -Path $stage, $app | Out-Null
-
-          # Copy standalone Python 3.12 directly into portable_win/runtime (relocatable, no venv symlinks)
-          $pyPath = (uv python find 3.12 --managed-python 2>$null)
-          if (-not $pyPath) {
-            uv python install 3.12
-            $pyPath = (uv python find 3.12 --managed-python)
-          }
-          $pyRoot = Split-Path -Parent $pyPath
-          Copy-Item -Recurse -Force $pyRoot $rt
-          $rtPy = Join-Path $rt "python.exe"
-
-          # Install CPU PyTorch + NumPy + ONNX DirectML GPU runtime (~230 MB total; DX12 GPU on NVIDIA/AMD/Intel!)
-          uv pip install --python $rtPy torch --index-url https://download.pytorch.org/whl/cpu
-          uv pip install --python $rtPy "numpy>=1.26" onnx onnxruntime-directml
-
-          # Strip caches, tests, and unneeded static libs to keep portable bundle lean
-          Get-ChildItem -Path $rt -Recurse -Directory -Include "__pycache__","tests","test","include" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch "torch\\include" -or $_.Name -eq "include" } |
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem -Path $rt -Recurse -File -Include "*.pyc","*.pyo","*.pdb","*.lib" -ErrorAction SilentlyContinue |
-            Remove-Item -Force -ErrorAction SilentlyContinue
-
-          # Smoke-test the portable GPU runtime (torch + onnx + DirectML EP listed) before zipping
-          & $rtPy -c "import torch, numpy, onnx, onnxruntime as ort; y = torch.nn.Linear(4, 2)(torch.zeros(1, 4)); print('Portable Win GPU runtime OK:', torch.__version__, numpy.__version__, onnx.__version__, ort.get_available_providers(), y.shape)"
-
-          # 1. Channel-2 lightweight Workshop double-click installer (~5 KB, zero PowerShell for players!)
-          $instStage = Join-Path $PWD "SpireCoop-Install-Win"
-          New-Item -ItemType Directory -Force -Path $instStage | Out-Null
-          Copy-Item "scripts\Install-SpireCoop.bat" $instStage
-          Copy-Item "scripts\install_win.ps1" $instStage
-          Compress-Archive -Path $instStage -DestinationPath "dist\SpireCoop-Install-Win.zip" -CompressionLevel Optimal
-          $iSha = (Get-FileHash "dist\SpireCoop-Install-Win.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$iSha  SpireCoop-Install-Win.zip" | Set-Content "dist\SpireCoop-Install-Win.zip.sha256"
-
-          # 2. Archive standalone GPU runtime (Layer 2) for Install-SpireCoop.bat / install_win.ps1
-          Compress-Archive -Path $rt -DestinationPath "dist\SpireCoop-Runtime-win-x64.zip" -CompressionLevel Optimal
-          $rtSha = (Get-FileHash "dist\SpireCoop-Runtime-win-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$rtSha  SpireCoop-Runtime-win-x64.zip" | Set-Content "dist\SpireCoop-Runtime-win-x64.zip.sha256"
-
-          # 3. Channel-1 GitHub Full Green Bundle: SpireCoop-Full-win-x64.zip (includes runtime + app + double-click installer)
-          Expand-Archive -Path "dist\spirecoop-app.zip" -DestinationPath $app -Force
-          Copy-Item "scripts\Install-SpireCoop.bat" $stage
-          Copy-Item "scripts\install_win.ps1" $stage
-          Copy-Item "scripts\Start-SpireCoop.bat" $stage
-          $bundleDir = Join-Path $PWD "SpireCoop-Full-win-x64"
-          Move-Item $stage $bundleDir
-          Compress-Archive -Path $bundleDir -DestinationPath "dist\SpireCoop-Full-win-x64.zip" -CompressionLevel Optimal
-          $bSha = (Get-FileHash "dist\SpireCoop-Full-win-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$bSha  SpireCoop-Full-win-x64.zip" | Set-Content "dist\SpireCoop-Full-win-x64.zip.sha256"
+          uv python install 3.12 --no-bin
+          $py = uv python find 3.12 --managed-python
+          Copy-Item -LiteralPath (Split-Path -Parent $py) -Recurse -Destination runtime
+          $exe = ".\runtime\python.exe"
+          uv pip install --python $exe --link-mode copy torch --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --python $exe --link-mode copy numpy onnx onnxruntime-directml
+          & $exe -B -c "import torch,numpy,onnx,onnxruntime as ort; assert 'DmlExecutionProvider' in ort.get_available_providers(); print(torch.__version__)"
+          if ($LASTEXITCODE) { throw "Windows runtime invalid" }
+          tar.exe -czf runtime-win-x64.tar.gz runtime
+      - name: Assemble and test Apple Silicon runtime
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          uv python install 3.12 --no-bin
+          py="$(uv python find 3.12 --managed-python)"
+          cp -a "$(cd "$(dirname "$py")/.." && pwd -P)" runtime
+          uv pip install --python runtime/bin/python3 --link-mode copy torch numpy
+          runtime/bin/python3 -B -c "import torch,numpy; print(torch.__version__)"
+          COPYFILE_DISABLE=1 tar -czf runtime-mac-arm64.tar.gz runtime
       - uses: actions/upload-artifact@v4
         with:
-          name: win-x64-portable
-          path: |
-            dist/SpireCoop-Install-Win.zip
-            dist/SpireCoop-Install-Win.zip.sha256
-            dist/SpireCoop-Runtime-win-x64.zip
-            dist/SpireCoop-Runtime-win-x64.zip.sha256
-            dist/SpireCoop-Full-win-x64.zip
-            dist/SpireCoop-Full-win-x64.zip.sha256
-
-  build-mac-arm64:
-    name: Build macOS arm64 Portable Runtime & Launcher
-    needs: build-app
-    runs-on: macos-14
+          name: ${{ matrix.platform }}
+          path: runtime-${{ matrix.platform }}.tar.gz
+          compression-level: 0
+          retention-days: 2
+  bundle:
+    needs: runtime
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: spirecoop-app
-          path: dist
-      - uses: astral-sh/setup-uv@v5
-      - name: Build standalone Python 3.12 + CPU PyTorch runtime
-        shell: bash
-        run: |
-          STAGE="${PWD}/SpireCoop-Launcher-mac-arm64"
-          RT="${STAGE}/runtime"
-          APP="${STAGE}/app"
-          mkdir -p "${STAGE}" "${APP}"
-
-          uv python install 3.12
-          PY_BIN="$(uv python find 3.12 --managed-python)"
-          PY_ROOT="$(cd "$(dirname "${PY_BIN}")/.." && pwd)"
-          cp -a "${PY_ROOT}" "${RT}"
-          RT_PY="${RT}/bin/python3"
-
-          uv pip install --python "${RT_PY}" torch "numpy>=1.26"
-
-          # Strip caches & tests
-          find "${RT}" -type d \( -name "__pycache__" -o -name "tests" -o -name "test" \) -prune -exec rm -rf {} + || true
-          find "${RT}" -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete || true
-
-          "${RT_PY}" -c "import torch, numpy; y = torch.nn.Linear(4, 2)(torch.zeros(1, 4)); print('Portable Mac runtime OK:', torch.__version__, numpy.__version__, y.shape)"
-
-          # 1. Channel-2 lightweight Workshop double-click bash installer (~5 KB)
-          INST_MAC="${PWD}/SpireCoop-Install-Mac"
-          mkdir -p "${INST_MAC}"
-          cp scripts/Install-SpireCoop.command scripts/install_mac.sh "${INST_MAC}/"
-          chmod +x "${INST_MAC}/Install-SpireCoop.command" "${INST_MAC}/install_mac.sh"
-          (cd "${PWD}" && zip -qry "dist/SpireCoop-Install-Mac.zip" "SpireCoop-Install-Mac")
-          shasum -a 256 "dist/SpireCoop-Install-Mac.zip" | awk '{print $1 "  SpireCoop-Install-Mac.zip"}' > "dist/SpireCoop-Install-Mac.zip.sha256"
-
-          # 2. Archive standalone runtime (Layer 2) for install_mac.sh
-          tar -czf "dist/SpireCoop-Runtime-mac-arm64.tar.gz" -C "${STAGE}" runtime
-          shasum -a 256 "dist/SpireCoop-Runtime-mac-arm64.tar.gz" | awk '{print $1 "  SpireCoop-Runtime-mac-arm64.tar.gz"}' > "dist/SpireCoop-Runtime-mac-arm64.tar.gz.sha256"
-
-          # 3. Channel-1 GitHub Full Green Bundle: SpireCoop-Full-mac-arm64.zip
-          unzip -q "dist/spirecoop-app.zip" -d "${APP}"
-          cp scripts/Install-SpireCoop.command scripts/install_mac.sh scripts/Start-SpireCoop.command "${STAGE}/"
-          chmod +x "${STAGE}/Install-SpireCoop.command" "${STAGE}/install_mac.sh" "${STAGE}/Start-SpireCoop.command"
-          mv "${STAGE}" "${PWD}/SpireCoop-Full-mac-arm64"
-          (cd "${PWD}" && zip -qry "dist/SpireCoop-Full-mac-arm64.zip" "SpireCoop-Full-mac-arm64")
-          shasum -a 256 "dist/SpireCoop-Full-mac-arm64.zip" | awk '{print $1 "  SpireCoop-Full-mac-arm64.zip"}' > "dist/SpireCoop-Full-mac-arm64.zip.sha256"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mac-arm64-portable
-          path: |
-            dist/SpireCoop-Install-Mac.zip
-            dist/SpireCoop-Install-Mac.zip.sha256
-            dist/SpireCoop-Runtime-mac-arm64.tar.gz
-            dist/SpireCoop-Runtime-mac-arm64.tar.gz.sha256
-            dist/SpireCoop-Full-mac-arm64.zip
-            dist/SpireCoop-Full-mac-arm64.zip.sha256
-
-  publish-to-release:
-    name: Attach Portable Bundles & Update Release manifest.json
-    needs: [build-app, build-win-x64, build-mac-arm64]
-    if: github.event_name == 'release' || inputs.release_tag != ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: Upload assets & update manifest.json on GitHub Release
+          merge-multiple: true
+      - name: Add only the full package to the matching draft
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ inputs.release_id }}
         shell: bash
         run: |
-          mkdir -p upload
-          cp artifacts/spirecoop-app/spirecoop-app.zip upload/
-          cp artifacts/win-x64-portable/SpireCoop-Install-Win.zip upload/
-          cp artifacts/win-x64-portable/SpireCoop-Runtime-win-x64.zip upload/
-          cp artifacts/win-x64-portable/SpireCoop-Full-win-x64.zip upload/
-          cp artifacts/mac-arm64-portable/SpireCoop-Install-Mac.zip upload/
-          cp artifacts/mac-arm64-portable/SpireCoop-Runtime-mac-arm64.tar.gz upload/
-          cp artifacts/mac-arm64-portable/SpireCoop-Full-mac-arm64.zip upload/
-
-          # Download existing release manifest.json if present and merge new 3-layer fields
-          gh release download "${TAG}" -R "${{ github.repository }}" -p manifest.json -D upload || echo '{}' > upload/manifest.json
-
-          python3 - "${TAG}" <<'PY'
-          import hashlib, json, sys
-          from pathlib import Path
-
-          tag = sys.argv[1]
-          ver = tag.lstrip("vV")
-          base = f"https://github.com/Whale-Dolphin/spire-coop/releases/download/{tag}"
-          up = Path("upload")
-          manifest = json.loads((up / "manifest.json").read_text(encoding="utf-8"))
-          manifest.setdefault("version", ver)
-          manifest.setdefault("min_mod_version", "0.1.0")
-
-          def sha(name: str) -> str:
-              return hashlib.sha256((up / name).read_bytes()).hexdigest()
-
-          manifest.update({
-              "app_version": ver,
-              "app_sha256": sha("spirecoop-app.zip"),
-              "app_url": f"{base}/spirecoop-app.zip",
-              "runtime_win_x64_sha256": sha("SpireCoop-Runtime-win-x64.zip"),
-              "runtime_win_x64_url": f"{base}/SpireCoop-Runtime-win-x64.zip",
-              "runtime_mac_arm64_sha256": sha("SpireCoop-Runtime-mac-arm64.tar.gz"),
-              "runtime_mac_arm64_url": f"{base}/SpireCoop-Runtime-mac-arm64.tar.gz",
-          })
-          (up / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-          PY
-
-          gh release upload "${TAG}" -R "${{ github.repository }}" upload/* --clobber
+          [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" > draft.json
+          tag="v$(jq -r .version configs/release.json)"
+          jq -e --arg tag "$tag" '.draft and .tag_name == $tag' draft.json
+          asset="$(jq -er '.assets[] | select(.name=="SpireCoop-Workshop.zip") | .id' draft.json)"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > SpireCoop-Workshop.zip
+          curl --retry 3 -fsSL "$(jq -r .url configs/release.json)" -o model.pt
+          python3 scripts/package_players.py full --out .
+          gh release upload "$tag" SpireCoop-Full.zip

@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash
 set -euo pipefail
 
-MANIFEST_URL="${SPIRECOOP_MANIFEST_URL:-https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/manifest.json}"
+MANIFEST_URL="${SPIRECOOP_MANIFEST_URL:-https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/configs/release.json}"
 REPO_RAW_BASE="https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main"
 APP_DATA="${HOME}/Library/Application Support/SpireCoop"
 RUNTIME_DIR="${APP_DATA}/runtime"
@@ -37,24 +37,14 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
 MANIFEST_FILE="${TMP_DIR}/manifest.json"
-if ! curl -fsSL --connect-timeout 15 "${MANIFEST_URL}" -o "${MANIFEST_FILE}"; then
-    if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/app/manifest.json" ]]; then
-        cp "${BUNDLE_DIR}/app/manifest.json" "${MANIFEST_FILE}"
-    else
-        echo "[SpireCoop] Fetching manifest.json via GitHub Releases API..."
-        API_JSON="${TMP_DIR}/release.json"
-        curl -fsSL "https://api.github.com/repos/Whale-Dolphin/spire-coop/releases/latest" -o "${API_JSON}"
-        M_URL="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a["name"]=="manifest.json"), ""))' "${API_JSON}")"
-        if [[ -z "${M_URL}" ]]; then
-            echo "[SpireCoop] ERROR: No manifest.json found in latest release." >&2
-            exit 1
-        fi
-        curl -fsSL "${M_URL}" -o "${MANIFEST_FILE}"
-    fi
+if [[ -n "$BUNDLE_DIR" && -f "$BUNDLE_DIR/app/manifest.json" ]]; then
+    cp "$BUNDLE_DIR/app/manifest.json" "$MANIFEST_FILE"
+else
+    curl -fsSL --connect-timeout 15 "$MANIFEST_URL" -o "$MANIFEST_FILE"
 fi
 
 read_manifest() {
-    /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get(sys.argv[2], ""))' "${MANIFEST_FILE}" "$1"
+    /usr/bin/plutil -extract "$1" raw -o - "$MANIFEST_FILE" 2>/dev/null || true
 }
 
 verify_sha256() {
@@ -91,6 +81,10 @@ if [[ -z "${PY}" && -n "${BUNDLE_DIR}" && -x "${BUNDLE_DIR}/runtime/bin/python3"
 fi
 
 ARCH="$(uname -m)"
+if [[ -z "$PY" && "$ARCH" == arm64 && -n "$BUNDLE_DIR" && -f "$BUNDLE_DIR/runtime-mac-arm64.tar.gz" ]]; then
+    tar -xzf "$BUNDLE_DIR/runtime-mac-arm64.tar.gz" -C "$APP_DATA"
+    PY="$RUNTIME_DIR/bin/python3"
+fi
 if [[ -z "${PY}" && "${ARCH}" == "arm64" ]]; then
     RT_URL="$(read_manifest runtime_mac_arm64_url)"
     RT_SHA="$(read_manifest runtime_mac_arm64_sha256)"
@@ -120,7 +114,9 @@ if [[ -z "${PY}" ]]; then
         if [[ ! -x "${TOOLS_DIR}/uv" ]]; then
             echo "[SpireCoop] Installing standalone uv into ${TOOLS_DIR}..."
             mkdir -p "${TOOLS_DIR}"
-            UV_INSTALL_DIR="${TOOLS_DIR}" INSTALLER_NO_MODIFY_PATH=1 curl -LsSf https://astral.sh/uv/install.sh | sh
+            curl -fsSL "$(read_manifest uv_mac_url)" -o "$TMP_DIR/uv.tar.gz"
+            verify_sha256 "$TMP_DIR/uv.tar.gz" "$(read_manifest uv_mac_sha256)"
+            tar -xzf "$TMP_DIR/uv.tar.gz" -C "$TOOLS_DIR" --strip-components 1
         fi
         UV="${TOOLS_DIR}/uv"
     fi
@@ -181,6 +177,17 @@ else
     cp "${MANIFEST_FILE}" "${APP_DIR}/manifest.json"
 fi
 
+MODEL_SHA="$(read_manifest sha256)"
+[[ "$MODEL_SHA" =~ ^[a-f0-9]{64}$ ]] || { echo "Missing model SHA-256" >&2; exit 1; }
+MODEL_FILE="$MODELS_DIR/$MODEL_SHA.pt"
+if [[ ! -f "$MODEL_FILE" ]]; then
+    curl -fsSL "$(read_manifest url)" -o "$TMP_DIR/model.pt"
+    verify_sha256 "$TMP_DIR/model.pt" "$MODEL_SHA"
+    mv "$TMP_DIR/model.pt" "$MODEL_FILE"
+fi
+verify_sha256 "$MODEL_FILE" "$MODEL_SHA"
+"$PY" -c "import torch,numpy"
+
 # 3. Write double-click Start-SpireCoop.command & register spirecoop:// URI handler app bundle
 START_CMD="${APP_DATA}/Start-SpireCoop.command"
 if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/Start-SpireCoop.command" ]]; then
@@ -229,12 +236,12 @@ if [[ -x "${LSREG}" ]]; then
     "${LSREG}" -f "${HELPER_APP}" >/dev/null 2>&1 && PROTOCOL_OK="true" || true
 fi
 
-/usr/bin/python3 - "${APP_DATA}/installed.json" "${VERSION}" "${PY}" "${APP_DIR}/spirecoop_launcher.py" "${PROTOCOL_OK}" <<'PY'
+"$PY" - "${APP_DATA}/installed.json" "${VERSION}" "${PY}" "${APP_DIR}/spirecoop_launcher.py" "${PROTOCOL_OK}" <<'PY'
 import json, sys, time
 out, ver, py_exe, launcher, proto = sys.argv[1:6]
 data = {
     "schema": 1,
-    "version": ver or "0.1.1",
+    "version": ver or "0.1.3",
     "port": 19042,
     "device_hint": "auto",
     "protocol_registered": proto == "true",
@@ -256,9 +263,10 @@ fi
 echo "[SpireCoop] Install complete! Next time just double-click Start-SpireCoop.command."
 
 if [[ ${NO_START} -eq 0 ]]; then
-    EXTRA_ARGS=()
+    EXTRA_ARGS=(--idle-exit-s 300)
+    if [[ -z "$BUNDLE_DIR" || -d "$BUNDLE_DIR/models" ]]; then EXTRA_ARGS+=(--install-mod); fi
     if [[ -n "${GAME_DIR}" ]]; then
         EXTRA_ARGS+=(--game-dir "${GAME_DIR}")
     fi
-    exec "${PY}" -u "${APP_DIR}/spirecoop_launcher.py" --install-mod --updated "${EXTRA_ARGS[@]}"
+    exec "${PY}" -u "${APP_DIR}/spirecoop_launcher.py" --updated "${EXTRA_ARGS[@]}"
 fi

@@ -73,7 +73,7 @@ def test_release(tmp_path):
         check=True,
         env=dict(os.environ, PYTHON=sys.executable),
     )
-    with zipfile.ZipFile(out / "SpireCoop-v0.1.1.zip") as package:
+    with zipfile.ZipFile(out / "SpireCoop-v0.1.3.zip") as package:
         assert not any(p.endswith(".pt") for p in package.namelist())
     with zipfile.ZipFile(out / "SpireCoop-Launcher.zip") as lpkg:
         names = set(lpkg.namelist())
@@ -86,6 +86,17 @@ def test_release(tmp_path):
     for line in (out / "SHA256SUMS").read_text().splitlines():
         sha, name = line.split("  ", 1)
         assert hashlib.sha256((out / name).read_bytes()).hexdigest() == sha
+
+
+def test_windows_powershell_manifest_and_marker(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "app_data_root", lambda: tmp_path)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"sha256": "a" * 64}), encoding="utf-8-sig")
+    assert launcher._load_local_manifest(manifest)["sha256"] == "a" * 64
+    marker = tmp_path / "installed.json"
+    marker.write_text('{"protocol_registered":true}', encoding="utf-8-sig")
+    launcher.write_installed_marker(version="0.1.2", port=19042, device_hint="auto")
+    assert json.loads(marker.read_text(encoding="utf-8"))["protocol_registered"] is True
 
 
 def test_cache(tmp_path):

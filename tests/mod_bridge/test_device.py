@@ -115,3 +115,18 @@ def test_broken_dml_hybrid_falls_back_to_cpu() -> None:
         log=logs.append,
     )
     assert info.device == "cpu" and "dml-hybrid probe failed" in info.note and logs
+
+
+def test_dml_cache_detects_weight_changes_outside_edges():
+    from types import SimpleNamespace
+
+    import torch
+    from spire_coop.mod_bridge.dml_trunk import _trunk_signature
+
+    block = SimpleNamespace(**{k: SimpleNamespace(weight=torch.zeros(256))
+                               for k in ("n1", "qkv", "out", "n2", "w1", "v", "w2")})
+    net = SimpleNamespace(cfg=SimpleNamespace(dim=16, n_heads=2, ffn=32),
+                          blocks=[block], norm=block.n1)
+    before = _trunk_signature(net)
+    block.qkv.weight[128] = 1
+    assert _trunk_signature(net) != before

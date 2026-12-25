@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spire-coop"
-version = "0.1.1"
+version = "0.1.3"
 description = "Multiplayer Cooperative AI for Slay the Spire 2 (with Solo Base)"
 readme = "README.md"
 license = "MIT"

@@ -8,7 +8,7 @@
 
 - **统一单人基座（`SpireToE2EStudent`，70.6M 参数）**：原生 SpireHost 编码前端 + 6 层 SwiGLU Transformer 主干，单模型覆盖全部 6 个角色（铁甲战士、静默猎手、故障机器人、摄政者、死灵编织者、愚者）。
 - **多人合作模型（`Global B2` 与 `M1/M2`）**：同时支持单帧全队联合决策的 **Global B2（`team_global_b2/1`）**（原生战斗等待协同）与自我视角 **M1/M2（`mp_spire_student/1`）**。
-- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.1）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制安装命令按钮（零外部进程）、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板；纯单人 `:9002` 保持兼容原版 Spire Mentor）。
+- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.3）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制安装命令按钮（零外部进程）、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板；纯单人 `:9002` 保持兼容原版 Spire Mentor）。
 - **本机回环推理服务（`spire-coop-mod-server`）**：自动识别权重格式（`127.0.0.1:19042`），支持 `--device auto`（Windows/Linux NVIDIA 显卡自动 CUDA `bf16`/`fp16`，Mac/无 GPU 自动回退 `fp32` CPU）与**人类优先协作**（地图/共享事件等真人先投票并跟随、宝箱避免抢队友已选遗物）。
 
 > **免责声明**：《杀戮尖塔2》（*Slay the Spire 2*）版权归 Mega Crit Games 所有。本项目为独立研究与工程实现，**与游戏开发商无任何关联，亦未获得其背书**。本仓库**不包含任何游戏资产、游戏二进制/DLL、`catalog.json` 或任何训练权重**。
@@ -22,20 +22,20 @@
 ### 联机好友（零配置）
 在 Steam 创意工坊订阅前置 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127)（`>= 3.4.7`）和 **SpireCoop** 即可直接加入房主房间查看实时概率面板，**无需安装 Python 或任何启动器**。
 
-### 房主 / 1 人带 AI 队友（双渠道，零 PowerShell、免装 Python、支持 N 卡/A 卡/核显 GPU 加速）
+### 房主或想添加 AI 队友的玩家
 
-#### 渠道 1：GitHub 完整绿色版（直接自带运行环境，解压双击即用）
-从 [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases/latest) 下载对应系统的完整包解压：
-- **Windows**：`SpireCoop-Full-win-x64.zip` → 双击 **`Install-SpireCoop.bat`**（自动装好 Mod、安装本地 DirectML GPU 运行时并注册 `spirecoop://` 自动唤醒协议）
-- **macOS (Apple Silicon)**：`SpireCoop-Full-mac-arm64.zip` → 双击 **`Install-SpireCoop.command`**
+先订阅 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 3.4.7 或更高版本。以下两个包只需下载一个。
 
-#### 渠道 2：Steam 创意工坊版（纯托管 Mod，主菜单一键引导下载脚本）
-1. 在创意工坊订阅前置 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 与 **SpireCoop**；
-2. 首次启动游戏进入**主菜单**时，右下角会弹出引导卡片 → 点 **「下载一键安装脚本」** 直接打开浏览器下载轻量脚本包（Windows `SpireCoop-Install-Win.zip` / macOS `SpireCoop-Install-Mac.zip`）；
-3. 解压并**双击** `Install-SpireCoop.bat`（Win）/ `Install-SpireCoop.command`（Mac）→ 全自动下载 GPU 运行时与模型权重并注册 `spirecoop://` 协议；完成后主菜单卡片自动变绿就绪（**无需重启游戏、全程无需打开 PowerShell**）；
-4. **以后每次游玩零操作**：直接进大厅点 **「添加 AI 队友」** 或开 **「AI 代打」**，Mod 自动通过 `spirecoop://start` 静默唤醒本地 GPU 推理引擎并初始化，退出游戏后闲置自动释放显存！
+| 你的情况 | 下载 | 包含内容 |
+|---|---|---|
+| 还没有 SpireCoop | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Mod、Step 112 权重、启动器和两个平台的运行环境 |
+| 已在创意工坊订阅 SpireCoop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 双击安装器，联网下载并校验权重、配置运行环境。Mod 由 Steam 管理 |
 
-> **GPU 加速与三层自动更新**：Windows 默认使用 **ONNX DirectML 混合 GPU 运行时**（~230 MB 单包，RTX 5070 Ti / 40 / 30 N 卡、AMD、Intel 显卡全走 DX12 GPU 加速，实测单步 ~52 ms，且比 2.5 GB PyTorch CUDA 体积小 10 倍！）。底座仅装一次，以后每次启动 <1 秒热更 ~150 KB 业务代码，有新模型自动校验更新并清理旧权重；进阶用户仍可在终端运行 `install_win.ps1 -Cuda` 或 `install_mac.sh`。
+1. 完整解压 ZIP。Windows x64 双击 **`Install-SpireCoop.bat`**，Apple Silicon Mac 双击 **`Install-SpireCoop.command`**。不要直接在压缩包内运行。
+2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户也可以从主菜单下载小包，安装时保持游戏开启。
+3. 进入主菜单，等待导出词表和 AI 就绪。以后添加 AI 队友或开启 AI 代打时会自动唤醒服务。Windows 支持 DirectML，设备不可用时可使用 CPU。
+
+旧版启动器用户请手动安装一次对应的新版包。启动器从仓库的 `configs/release.json` 读取更新信息。同一份 Step 112 权重按 SHA-256 缓存，可直接复用。
 
 #### 游戏内实用操作
 - **自由拖动概率面板**：鼠标左键按住左侧「全局最优 / 建议 / AI 队友」卡片任意位置即可拖动摆放，双击左键或右键单击恢复默认停靠位置。

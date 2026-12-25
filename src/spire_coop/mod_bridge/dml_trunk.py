@@ -69,15 +69,14 @@ def probe_directml() -> tuple[bool, str]:
 
 
 def _trunk_signature(net: Any) -> str:
-    """Stable short digest over trunk architecture + block/norm weight samples for cache invalidation."""
+    """Hash every exported weight so a fine-tuned model never reuses a stale trunk."""
     h = hashlib.sha256()
     cfg = net.cfg
     h.update(f"dml_trunk_v1:L={len(net.blocks)}:D={cfg.dim}:H={cfg.n_heads}:F={cfg.ffn}".encode("utf-8"))
     for blk in net.blocks:
         for t in (blk.n1.weight, blk.qkv.weight, blk.out.weight, blk.n2.weight, blk.w1.weight, blk.v.weight, blk.w2.weight):
             arr = t.detach().cpu().float().numpy()
-            h.update(arr.ravel()[:64].tobytes())
-            h.update(arr.ravel()[-64:].tobytes())
+            h.update(np.ascontiguousarray(arr))
     nw = net.norm.weight.detach().cpu().float().numpy()
     h.update(nw.tobytes())
     return h.hexdigest()[:16]

@@ -41,7 +41,7 @@ for _cand in (HERE / "src", HERE.parent / "src"):
         sys.path.insert(0, str(_cand))
 
 MODEL = "global-b2-bf16.pt"
-DEFAULT_MANIFEST_URL = "https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/manifest.json"
+DEFAULT_MANIFEST_URL = "https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/configs/release.json"
 
 
 def app_data_root() -> Path:
@@ -377,7 +377,7 @@ def write_installed_marker(
     existing: dict[str, Any] = {}
     if marker.is_file():
         try:
-            loaded = json.loads(marker.read_text(encoding="utf-8"))
+            loaded = json.loads(marker.read_text(encoding="utf-8-sig"))
             if isinstance(loaded, dict):
                 existing = loaded
         except (OSError, ValueError):
@@ -386,7 +386,7 @@ def write_installed_marker(
         protocol_registered = bool(existing.get("protocol_registered", False))
     payload = {
         "schema": 1,
-        "version": version or str(existing.get("version") or "0.1.1"),
+        "version": version or str(existing.get("version") or "0.1.3"),
         "port": int(port),
         "device_hint": device_hint,
         "protocol_registered": bool(protocol_registered),
@@ -441,7 +441,8 @@ def _warn_if_nvidia_cpu_torch() -> None:
 def _load_local_manifest(path: Path) -> dict[str, Any]:
     if path.is_file():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            # Windows PowerShell 5.1 writes UTF-8 with a BOM (Set-Content -Encoding UTF8).
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
             if isinstance(data, dict):
                 return data
         except (OSError, ValueError):
@@ -507,14 +508,15 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 print(f"[SpireCoop] WARNING: App auto-update skipped ({exc})", flush=True)
             # Even when app code is unchanged, adopt remote model/mod metadata if present.
-            manifest.update(remote)
+            if not _needs_app_update(local_manifest, remote):
+                manifest.update(remote)
 
     app_ver = str(manifest.get("app_version") or manifest.get("version") or "").strip()
     if app_ver:
         os.environ["SPIRECOOP_APP_VERSION"] = app_ver
 
     try:
-        write_installed_marker(version=app_ver or "0.1.1", port=args.port, device_hint=args.device)
+        write_installed_marker(version=app_ver or "0.1.3", port=args.port, device_hint=args.device)
     except Exception:
         pass
 
@@ -522,11 +524,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from spire_coop.mod_bridge.mod_installer import ensure_mod_installed_or_updated
 
+        # A verified local archive lets Full install without a network connection.
+        mod_manifest = dict(manifest)
+        bundled_mod = HERE / "SpireCoop.zip"
+        use_local = bundled_mod.is_file() and manifest.get("mod_sha256") == local_manifest.get("mod_sha256")
+        if use_local:
+            mod_manifest["mod_url"] = bundled_mod.as_uri()
         ensure_mod_installed_or_updated(
-            manifest,
+            mod_manifest,
             explicit_game_dir=args.game_dir,
             auto_install=args.install_mod,
-            offline=args.offline or args.no_update,
+            offline=(args.offline or args.no_update) and not use_local,
         )
     except Exception as exc:
         print(f"[SpireCoop] WARNING: Mod check skipped ({exc})", flush=True)

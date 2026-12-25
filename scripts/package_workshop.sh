@@ -120,7 +120,7 @@ esac
 
 # Validate manifest JSON fields using python3.
 echo "[1/4] Validating manifest JSON (${MANIFEST_BASE})..."
-python3 - "$MANIFEST_JSON" <<'PY'
+"${PYTHON:-python3}" - "$MANIFEST_JSON" <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -168,7 +168,7 @@ cp "$NOTICE_FILE" "${STAGE_MOD_DIR}/NOTICE.txt"
 cp "$LICENSE_FILE" "${STAGE_MOD_DIR}/LICENSE.txt"
 
 echo "[3/4] Running strict Workshop compliance & hygiene checks..."
-python3 - "$STAGE_MOD_DIR" "$MAX_TOTAL_MB" <<'PY'
+"${PYTHON:-python3}" - "$STAGE_MOD_DIR" "$MAX_TOTAL_MB" <<'PY'
 import os
 import re
 import sys
@@ -243,7 +243,7 @@ echo "  File manifest & SHA-256:"
   find . -type f | LC_ALL=C sort | while IFS= read -r rel; do
     clean="${rel#./}"
     bytes="$(wc -c < "$clean" | tr -d ' ')"
-    sha="$(shasum -a 256 "$clean" | awk '{print $1}')"
+    sha="$("${PYTHON:-python3}" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$clean")"
     printf "    %-45s  %10s bytes  %s\n" "$clean" "$bytes" "$sha"
   done
 )

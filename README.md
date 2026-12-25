@@ -8,7 +8,7 @@
 
 - **Unified Solo Base (`SpireToE2EStudent`, 70.6M params)**: native SpireHost tokenization + 6-layer SwiGLU Transformer covering all 6 characters (`IRONCLAD`, `SILENT`, `DEFECT`, `REGENT`, `NECROBINDER`, `FOOL`).
 - **Multiplayer Cooperative Models (`Global B2` & `M1/M2`)**: supports both single-frame team-wide **Global B2 (`team_global_b2/1`)** with native combat `WAIT` and ego-frame **M1/M2 (`mp_spire_student/1`)**.
-- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.1)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click setup command copy button (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights; pure solo `:9002` stays compatible with standalone Spire Mentor).
+- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.3)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click setup command copy button (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights; pure solo `:9002` stays compatible with standalone Spire Mentor).
 - **Local Co-op Inference Server (`spire-coop-mod-server`)**: loopback TCP (`127.0.0.1:19042`) with `--device auto` (probed CUDA `bf16`/`fp16` on Windows/Linux, automatic `fp32` CPU fallback on macOS/CPU hosts) and **human-lead co-op assist** (AI partners wait for human players to vote first, follow human map/shared-event votes, and avoid claiming treasure relics already picked by teammates).
 
 > **Disclaimer**: *Slay the Spire 2* is copyright Mega Crit Games. This project is independent and **not affiliated with or endorsed by Mega Crit Games**. This repository contains **no game assets, no game binaries/DLLs, no `catalog.json`, and no trained model weights**.
@@ -22,20 +22,18 @@
 ### Co-op Friends (Zero Setup)
 Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) (`>= 3.4.7`) and **SpireCoop** on Steam Workshop, then join the host's lobby. **No Python, launcher, or model weights needed.**
 
-### Host / 1P + AI Teammates (Two Channels — Zero PowerShell, Zero Python, GPU Accelerated)
+### Hosting or adding AI teammates
 
-#### Channel 1: GitHub Full Bundle (Self-Contained — Double-Click Ready)
-Download and extract the full bundle from [GitHub Releases](https://github.com/Whale-Dolphin/spire-coop/releases/latest):
-- **Windows**: `SpireCoop-Full-win-x64.zip` → double-click **`Install-SpireCoop.bat`** (bundles the DirectML GPU runtime + app code; auto-installs the mod & registers `spirecoop://` auto-wake)
-- **macOS (Apple Silicon)**: `SpireCoop-Full-mac-arm64.zip` → double-click **`Install-SpireCoop.command`**
+Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 3.4.7 or later. Download **one** package.
 
-#### Channel 2: Steam Workshop (Pure Managed Mod — Guided Main-Menu Setup)
-1. Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) and **SpireCoop** on Steam Workshop.
-2. On first launch, the **Main Menu** shows a setup card → click **"Download Installer Script"** to open the browser download (`SpireCoop-Install-Win.zip` / `SpireCoop-Install-Mac.zip` — no PowerShell needed).
-3. Extract and **double-click** `Install-SpireCoop.bat` (Win) or `Install-SpireCoop.command` (macOS) → installs the ~230 MB DirectML GPU runtime + weights and registers `spirecoop://start`. The main-menu badge turns green automatically with no game restart.
-4. **Zero manual startup afterward**: simply click **"Add AI partner"** in the lobby or enable **Autoplay** in-game — `SpireCoop` silently wakes and initializes the local GPU engine via `spirecoop://start` (zero `Process.Start`, 100% Workshop compliant) and releases VRAM automatically when idle.
+| Your installation | Download | What it does |
+|---|---|---|
+| No SpireCoop yet | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Includes the Mod, Step 112 weights, launcher and both runtimes |
+| Subscribed to SpireCoop on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Downloads the weights and sets up the AI runtime. Steam manages the Mod |
 
-> **GPU Acceleration & 3-Layer Auto-Updates**: Windows ships with the **ONNX DirectML Hybrid GPU Runtime** (~230 MB total; accelerates the 6-layer Transformer on NVIDIA RTX 20/30/40/50, AMD Radeon, and Intel GPUs in ~52 ms/step with zero 2.5 GB CUDA download). The runtime is installed once; future launches check `manifest.json` in <1 s and atomically hot-update ~150 KB app code or new weights. Power users can also run `install_win.ps1 -Cuda` or `install_mac.sh` from a terminal.
+Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. Adding AI teammates or enabling autoplay can then wake the local server automatically.
+
+Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and reuses verified Step 112 weights.
 
 #### In-Game Tips
 - **Draggable HUD Panel**: Left-drag anywhere on the Global / Advice / AI teammates card to reposition it; double-click or right-click to snap back to default.

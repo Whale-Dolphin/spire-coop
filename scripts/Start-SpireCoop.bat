@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
+set "PYTHONUTF8=1"
 chcp 65001 >nul 2>&1
 title SpireCoop AI Launcher
 
