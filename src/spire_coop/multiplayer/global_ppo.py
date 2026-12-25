@@ -759,6 +759,72 @@ def save_ppo_resume_ckpt(
 # ---------------------------------------------------------------- Training step & CLI
 
 
+@dataclass
+class _RolloutScalars:
+    indices: Tensor
+    floats: Tensor
+    masks: Tensor
+
+    def select(self, rows: np.ndarray) -> dict[str, Tensor]:
+        # Group the gathers by dtype so action IDs never round-trip through float32.
+        idx = torch.from_numpy(rows).to(self.indices.device, non_blocking=True)
+        selected = {}
+        for names, block in (
+            (("ns", "as", "act"), self.indices),
+            (("lp_old", "adv", "ret", "vo", "wt", "bt", "be", "sw"), self.floats),
+            (("wm", "cmb", "pm", "vm", "vote"), self.masks),
+        ):
+            selected.update(zip(names, block.index_select(1, idx).unbind(0), strict=True))
+        return selected
+
+
+def _pack_rollout_scalars(
+    items: Sequence[GlobalPPOStepItem],
+    adv_norm: np.ndarray,
+    returns: np.ndarray,
+    old_values: np.ndarray,
+    weights: np.ndarray,
+    combat: np.ndarray,
+    policy_mask: np.ndarray,
+    device: torch.device,
+) -> _RolloutScalars:
+    def upload(values, dtype):
+        block = torch.from_numpy(np.asarray(values, dtype=dtype))
+        if device.type == "cuda":
+            block = block.pin_memory()
+        return block.to(device, non_blocking=True)
+
+    return _RolloutScalars(
+        upload(
+            [[it.n_seats for it in items], [it.acting_seat for it in items], [it.action for it in items]],
+            np.int64,
+        ),
+        upload(
+            [
+                [it.logp_old for it in items],
+                adv_norm,
+                returns,
+                old_values,
+                [it.win for it in items],
+                [it.behavior_temp for it in items],
+                [it.behavior_eps for it in items],
+                weights,
+            ],
+            np.float32,
+        ),
+        upload(
+            [
+                [it.win_mask for it in items],
+                combat,
+                policy_mask,
+                np.ones(len(items), dtype=bool),
+                [it.is_vote_explore for it in items],
+            ],
+            np.bool_,
+        ),
+    )
+
+
 def _ppo_update_pass(
     actor: GlobalPolicy,
     critic: CentralizedTeamCritic,
@@ -864,7 +930,11 @@ def _ppo_update_pass(
         else []
     )
 
-    def _prepare_ub_cpu(u_idx: np.ndarray, mb_w_tot: float) -> tuple[Any, Any, dict[str, Tensor], float]:
+    scalars = _pack_rollout_scalars(
+        items, adv_norm, ret_all, val_old_all, weights, is_cmb_all, pol_m_all, dev
+    )
+
+    def _prepare_ub_cpu(u_idx: np.ndarray, mb_w_tot: float) -> tuple[Any, Any, float]:
         sub_items = [items[int(i)] for i in u_idx]
         sub_w = weights[u_idx]
         scale = float(sub_w.sum()) / mb_w_tot
@@ -876,27 +946,7 @@ def _ppo_update_pass(
             promote_powers=actor.promote_powers,
             pin_memory=use_cuda,
         )
-        sc: dict[str, Tensor] = {
-            "ns": torch.tensor([it.n_seats for it in sub_items], dtype=torch.long),
-            "as": torch.tensor([it.acting_seat for it in sub_items], dtype=torch.long),
-            "act": torch.tensor([it.action for it in sub_items], dtype=torch.long),
-            "lp_old": torch.tensor([it.logp_old for it in sub_items], dtype=torch.float32),
-            "adv": torch.from_numpy(adv_norm[u_idx].copy()),
-            "ret": torch.from_numpy(ret_all[u_idx].copy()),
-            "vo": torch.from_numpy(val_old_all[u_idx].copy()),
-            "wt": torch.tensor([it.win for it in sub_items], dtype=torch.float32),
-            "wm": torch.tensor([it.win_mask for it in sub_items], dtype=torch.bool),
-            "cmb": torch.tensor([it.is_combat for it in sub_items], dtype=torch.bool),
-            "pm": torch.tensor([it.n_legal > 1 for it in sub_items], dtype=torch.bool),
-            "vm": torch.ones(len(sub_items), dtype=torch.bool),
-            "bt": torch.tensor([it.behavior_temp for it in sub_items], dtype=torch.float32),
-            "be": torch.tensor([it.behavior_eps for it in sub_items], dtype=torch.float32),
-            "sw": torch.from_numpy(sub_w.astype(np.float32, copy=True)),
-            "vote": torch.tensor([it.is_vote_explore for it in sub_items], dtype=torch.bool),
-        }
-        if use_cuda:
-            sc = {k: v.pin_memory() for k, v in sc.items()}
-        return b_cpu, m_cpu, sc, scale
+        return b_cpu, m_cpu, scale
 
     use_async = int(prefetch) > 0 and n > ub_sz
     pool_exec = ThreadPoolExecutor(max_workers=1) if use_async else None
@@ -946,9 +996,10 @@ def _ppo_update_pass(
                             next_i += 1
                         yield res
 
-                for b_cpu, m_cpu, sc_cpu, scale in _iter_prepared():
+                mb_scalars = scalars.select(mb_idx)
+                for j, (b_cpu, m_cpu, scale) in enumerate(_iter_prepared()):
                     b_dev, m_dev = move_batch_to_device(b_cpu, m_cpu, dev, non_blocking=use_cuda)
-                    sc = {k: v.to(dev, non_blocking=use_cuda) for k, v in sc_cpu.items()}
+                    sc = {k: v[j * ub_sz : (j + 1) * ub_sz] for k, v in mb_scalars.items()}
 
                     cout = forward_global_critic(
                         critic,
