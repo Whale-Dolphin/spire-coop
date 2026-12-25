@@ -8,7 +8,8 @@ import hashlib
 import json
 import multiprocessing
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -206,23 +207,34 @@ def evaluate_batch(policy, episodes):
     return sorted(_roll(policy, episodes, lambda slot: None), key=lambda record: record["idx"])
 
 
-def _roll(policy, episodes, refill):
+@torch.inference_mode()
+def _advance(item):
+    slot, episode, reply = item
+    try:
+        frame = episode.send(reply)
+    except StopIteration as result:
+        return slot, None, result.value
+    return slot, episode, frame
+
+
+def _roll(policy, episodes, refill, pool=None):
     pending = [(slot, ep, None) for slot, ep in enumerate(episodes)]
+    dispatch = map if pool is None else pool.map
     while pending:
         active = []
         frames = []
-        for slot, episode, reply in pending:
-            while episode is not None:
-                try:
-                    with torch.inference_mode():
-                        frame = episode.send(reply)
-                except StopIteration as result:
-                    yield result.value
-                    episode, reply = refill(slot), None
-                else:
-                    frames.append(frame)
-                    active.append((slot, episode))
+        # The next action for each host depends on its own previous reply.
+        # Ordered map preserves the policy batch order despite variable host latency.
+        for slot, episode, frame in dispatch(_advance, pending):
+            while episode is None:
+                yield frame
+                episode = refill(slot)
+                if episode is None:
                     break
+                slot, episode, frame = _advance((slot, episode, None))
+            if episode is not None:
+                frames.append(frame)
+                active.append((slot, episode))
         if not active:
             return
         with torch.inference_mode():
@@ -271,11 +283,16 @@ def main(argv=None):
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--packed", action="store_true")
     parser.add_argument("--processes", type=int, default=1, help="independent policy processes per device")
+    parser.add_argument(
+        "--host-threads", type=int, default=1, help="concurrent host steps per process with --refill"
+    )
     parser.add_argument("--refill", action="store_true", help="start another game when a slot finishes")
     parser.add_argument("--resume-from", type=Path, help="read completed games from a prior output directory")
     args = parser.parse_args(argv)
     if min(args.games, args.batch_size, args.processes) < 1:
         parser.error("games, processes and batch size must be positive")
+    if args.host_threads < 1 or (args.host_threads > 1 and not args.refill):
+        parser.error("host threads must be positive and multiple threads require --refill")
     seeds = make_seeds(args.games, args.seats, args.seed_file)
     args.parallel = args.processes > 1 or args.refill or args.resume_from is not None
     if not args.parallel:
@@ -387,11 +404,17 @@ def _run_lane(args, lane, seeds):
                 return play("global", ep, args.seats, copy.copy(policy), drivers[slot], ctx, True, 0)
 
         filename = f"lane-{lane}.jsonl" if args.parallel else f"games_s{args.seats}.jsonl"
-        with (args.out_dir / filename).open("x") as out:
+        threads = min(len(drivers), args.host_threads)
+        with (
+            (args.out_dir / filename).open("x") as out,
+            ThreadPoolExecutor(threads) if threads > 1 else nullcontext() as pool,
+        ):
             while len(records) < len(seeds):
                 width = min(len(drivers), len(seeds) - len(records))
                 episodes = [refill(j) for j in range(width)]
-                batch = _roll(policy, episodes, refill) if args.refill else evaluate_batch(policy, episodes)
+                batch = (
+                    _roll(policy, episodes, refill, pool) if args.refill else evaluate_batch(policy, episodes)
+                )
                 for record in batch:
                     records.append(record)
                     print(json.dumps(record), file=out, flush=True)

@@ -7,7 +7,8 @@ import pytest
 from spire_coop.evaluation import global_eval as ev
 
 
-def test_refill_preserves_slot_and_policy_replies(monkeypatch, tmp_path):
+@pytest.mark.parametrize("threads", [1, 2])
+def test_refill_preserves_slot_and_policy_replies(monkeypatch, tmp_path, threads):
     batches = []
     closed = []
 
@@ -40,7 +41,20 @@ def test_refill_preserves_slot_and_policy_replies(monkeypatch, tmp_path):
     monkeypatch.setattr(ev, "play", game)
     ck = tmp_path / "weights"
     ck.write_bytes(b"model")
-    args = ["--ckpt", str(ck), "--games", "4", "--seats", "4", "--batch-size", "2", "--refill", "--out-dir"]
+    args = [
+        "--host-threads",
+        str(threads),
+        "--ckpt",
+        str(ck),
+        "--games",
+        "4",
+        "--seats",
+        "4",
+        "--batch-size",
+        "2",
+        "--refill",
+        "--out-dir",
+    ]
     out = tmp_path / "first"
     ev.main([*args, str(out)])
     assert batches == [[0, 1], [3, 1], [3, 1]]

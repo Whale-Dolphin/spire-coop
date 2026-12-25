@@ -81,3 +81,10 @@ summary across fresh runs, including startup and the final games. For paired
 win rates use the same valid seeds and lineups across models. A 1,000-game
 request can yield fewer valid pairs if a host fails. Batch composition can
 affect floating-point ties, so keep the schedule consistent across arms.
+
+For hosts with slow individual steps, try `--host-threads 2 --refill` to
+advance separate game hosts concurrently within each process. The default
+is one thread. Threads share the inference process and keep the original
+slot order when forming a batch. Benchmark this separately from process
+count. Limit the product of processes and batch size to the number of
+simulators your machine can run without excessive scheduler wait.
