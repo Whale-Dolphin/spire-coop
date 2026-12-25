@@ -286,6 +286,11 @@ public static class MpM1AdviceMapping
             error = desc.MappingError;
             return false;
         }
+        if (desc.IsMend && desc.AllyIndex is not >= 0)
+        {
+            error = "Mend requires a teammate target";
+            return false;
+        }
 
         string label = string.IsNullOrWhiteSpace(desc.Label) ? desc.Verb.ToString() : desc.Label;
 

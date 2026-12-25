@@ -1006,6 +1006,19 @@ internal sealed class SimToolbar
             {
                 badgeText += $" · {MpAdviceViews.Describe(MpTeamView.CurrentView)}";
             }
+#if SPIRE_MP_M1
+            if (!hidden && SpireMentorModConfig.AiTeamWin && MpTeamView.IsMultiplayer && !SimActions.HostSyncOnly
+                && SimMpM1Runtime.IsReady && SimMpM1Runtime.Client?.TeamWin is { } win)
+            {
+                long now = System.Environment.TickCount64;
+                if (win.Read(now) is double pWin)
+                    badgeText += " · " + L10n.F("Team win estimate {0}%", Math.Round(pWin * 100, 1));
+                else if (win.Loading(now))
+                    badgeText += " · " + L10n.T("Estimating win chance…");
+                else if (win.Unavailable(now))
+                    badgeText += " · " + L10n.T("Win estimate unavailable");
+            }
+#endif
             SetText(_badge!, arrow + statusDot + badgeText);
             Color accent = aiPlaying ? AiColor : ModeColor(s.Mode);
             if (_badgeAccent != accent)

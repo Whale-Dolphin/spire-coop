@@ -74,7 +74,7 @@ def test_release(tmp_path):
         check=True,
         env=dict(os.environ, PYTHON=sys.executable),
     )
-    with zipfile.ZipFile(out / "SpireCoop-v0.1.3.zip") as package:
+    with zipfile.ZipFile(out / "SpireCoop-v0.1.4.zip") as package:
         assert not any(p.endswith(".pt") for p in package.namelist())
     with zipfile.ZipFile(out / "SpireCoop-Launcher.zip") as lpkg:
         names = set(lpkg.namelist())

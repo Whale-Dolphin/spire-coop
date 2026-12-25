@@ -4,7 +4,7 @@
   Layer 1 (Mod):     Steam Workshop users get automatic Steam updates (skipped locally to prevent
                      duplicates); non-Workshop users get SHA-256-verified auto-install/update.
   Layer 2 (Runtime): Portable Python + PyTorch (CPU or CUDA) + NumPy installed ONCE (~200 MB).
-  Layer 3 (App):     Pure-Python `spire` + `spire_coop` + launcher (~150 KB), auto-updated in <1s
+  Layer 3 (App):     Pure-Python `spire` + `spire_coop` + launcher, auto-updated in <1s
                      from GitHub Releases `manifest.json` (`spirecoop-app.zip`) on startup.
   Layer 4 (Weights): `global-b2-bf16.pt` cached by `<sha256>.pt`, auto-verified & old models pruned.
 
@@ -14,7 +14,7 @@ Features:
     on Windows, macOS, and future game patches without needing `.NET 9 SDK` or `SpireHost`.
   - Automatically extracts `fair-localization-eng.json` from the user's installed `SlayTheSpire2.pck`
     so tactical text features never silently degrade to empty tables.
-  - Auto-selects CUDA (`bf16`/`fp16`) on NVIDIA GPUs and CPU (`fp32`) on macOS/CPU-only hosts.
+  - Probes CUDA, DirectML and CPU in that order.
 """
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ def update_app_layer(
     *,
     fetcher: Callable[..., Any] = fetch,
 ) -> Path | None:
-    """Download, SHA-256 verify, and atomically swap Layer 3 pure-Python `app/` (~150 KB).
+    """Download, SHA-256 verify, and atomically swap Layer 3 bundled `app/`.
 
     Returns the new `spirecoop_launcher.py` path if updated, else `None`.
     """
@@ -148,7 +148,7 @@ def update_app_layer(
     target_app_dir.parent.mkdir(parents=True, exist_ok=True)
 
     ver_label = str(remote_manifest.get("app_version") or remote_manifest.get("version") or "latest")
-    print(f"[SpireCoop] Updating Launcher app code to v{ver_label} (~150 KB)...", flush=True)
+    print(f"[SpireCoop] Updating Launcher app code to v{ver_label}...", flush=True)
 
     staging_root = Path(tempfile.mkdtemp(prefix="app_update_", dir=target_app_dir.parent))
     backup_dir = target_app_dir.parent / f"{target_app_dir.name}.bak"
@@ -389,7 +389,7 @@ def write_installed_marker(
         protocol_registered = bool(existing.get("protocol_registered", False))
     payload = {
         "schema": 1,
-        "version": version or str(existing.get("version") or "0.1.3"),
+        "version": version or str(existing.get("version") or "0.1.4"),
         "port": int(port),
         "device_hint": device_hint,
         "protocol_registered": bool(protocol_registered),
@@ -435,7 +435,7 @@ def _warn_if_nvidia_cpu_torch() -> None:
     if gpu_name:
         print(
             f"[SpireCoop] Tip: NVIDIA {gpu_name} detected, currently running on CPU PyTorch.\n"
-            f"[SpireCoop] To upgrade to the isolated CUDA 12.8 GPU runtime (~3-5ms/step), run in PowerShell:\n"
+            f"[SpireCoop] To upgrade to the isolated CUDA 12.8 GPU runtime, run in PowerShell:\n"
             f"  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1))) -Cuda",
             flush=True,
         )
@@ -567,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["SPIRECOOP_APP_VERSION"] = app_ver
 
     try:
-        write_installed_marker(version=app_ver or "0.1.3", port=args.port, device_hint=args.device)
+        write_installed_marker(version=app_ver or "0.1.4", port=args.port, device_hint=args.device)
     except Exception:
         pass
 

@@ -2555,13 +2555,33 @@ internal sealed class SimAdvisor
             return;
         }
 
+        // Multiple event pages share one room node, even when index 0 has
+        // changed from a vote to Proceed (or to a new set of choices).
+        if ((current.AdviceFor == NonCombatBridgeProtocol.EventState ||
+             current.AdviceFor == NonCombatBridgeProtocol.RestSiteState) &&
+            screen?.SignatureOrDefault != current.SignatureOrDefault)
+        {
+            _lastScreen = null;
+            ScheduleAdvice();
+            return;
+        }
         int index = best.Action == "skip" ? current.OptionCount : best.Index;
         if (index < 0)
         {
             Logger.Log($"[SimAdvisor] Takeover: recommendation has no option index ({best.Action}).");
             return;
         }
-        if (best.Action != "skip")
+        // A Mend label includes the chosen player's name, while the button
+        // only says "Mend". Check the typed button and ally, not that text.
+        bool mend = current.AdviceFor == NonCombatBridgeProtocol.RestSiteState &&
+                    best.Action == "choose" && best.AllyIndex >= 0;
+        if (mend && (index != current.MendIndex || current.ChooseMend == null))
+        {
+            _lastScreen = null;
+            ScheduleAdvice();
+            return;
+        }
+        if (!mend && best.Action != "skip")
         {
             index = ReconcileIndex(current, best, index);
             if (index < 0)
@@ -2681,7 +2701,7 @@ internal sealed class SimAdvisor
 
         // Whatever this decision resolves to is the AI's pick, not the human's.
         SimChoiceCapture.MarkAiChoice(current.Screen, current.SignatureOrDefault);
-        if (!current.Choose(index))
+        if (!(mend ? current.ChooseMend!(best.AllyIndex) : current.Choose(index)))
         {
             // The screen is still up and unchanged, so no game event will ask
             // again: without a re-ask, a press the game dropped wedges the run

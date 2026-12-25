@@ -21,6 +21,7 @@
     <Compile Include="../../L10n.cs" Link="L10n.cs" />
     <Compile Include="../../ZhText.*.cs" />
     <Compile Include="../../ChoiceInference.cs" Link="ChoiceInference.cs" />
+    <Compile Include="../../EventPageAction.cs" Link="EventPageAction.cs" />
     <Compile Include="../../CoachStyle.cs" Link="CoachStyle.cs" />
     <Compile Include="../../MentorBadge.cs" Link="MentorBadge.cs" />
     <Compile Include="../../CoachChipText.cs" Link="CoachChipText.cs" />
@@ -33,6 +34,7 @@
     <Compile Include="../../LogPanelPlacement.cs" Link="LogPanelPlacement.cs" />
     <Compile Include="../../EnemyTagText.cs" Link="EnemyTagText.cs" />
     <Compile Include="../../TeammateTargetPick.cs" Link="TeammateTargetPick.cs" />
+    <Compile Include="../../RestSiteMend.cs" Link="RestSiteMend.cs" />
     <Compile Include="../../TieBandText.cs" Link="TieBandText.cs" />
     <Compile Include="../../InstinctEstimateText.cs" Link="InstinctEstimateText.cs" />
     <Compile Include="../../RefusalWatch.cs" Link="RefusalWatch.cs" />

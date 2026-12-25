@@ -25,15 +25,33 @@
 | 你的情况 | 下载 | 包含内容 |
 |---|---|---|
 | 还没有 SpireCoop | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Mod、Step 112 权重、启动器和两个平台的运行环境 |
-| 已在创意工坊订阅 SpireCoop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 双击安装器，联网下载并校验权重、配置运行环境。Mod 由 Steam 管理 |
+| 已在创意工坊订阅 SpireCoop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 内含胜率模型，联网安装运行环境并校验下载的策略权重。Mod 由 Steam 管理 |
 
 1. 完整解压 ZIP。Windows x64 双击 **`Install-SpireCoop.bat`**，Apple Silicon Mac 双击 **`Install-SpireCoop.command`**。不要直接在压缩包内运行。
-2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制下载链接」，粘贴到浏览器地址栏下载小包。安装时可保持游戏开启。
+2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制下载链接」，粘贴到浏览器地址栏下载工坊助手。安装时可保持游戏开启。
 3. 进入主菜单，等待导出词表和 AI 就绪。GitHub 完整版可自动唤醒服务。工坊版需要房主双击桌面的 SpireCoop Launcher 或 Start-SpireCoop.command，游戏会自动连接。Windows 支持 DirectML，设备不可用时可使用 CPU。
 
 Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件夹，AI 会在后台运行。游戏断开且空闲 5 分钟后，服务会自动退出。
 
 旧版启动器用户请手动安装一次对应的新版包。启动器从仓库的 `configs/release.json` 读取更新信息。同一份 Step 112 权重按 SHA-256 缓存，可直接复用。
+
+### AI 胜率预测（默认关闭）
+
+在 Mod 设置的 HUD 区域勾选 **AI 胜率预测（多人）**，局内也能从右上角 SpireCoop → 设置切换。下一次本机多人决策时才加载模型，右上角显示整局团队通关概率。关闭后立即隐藏并停止发起预测。两种 ZIP 都含 Step 112 cal4，工坊订阅本身不含权重。
+
+预测在 CPU 后台运行，最多每两秒更新一次，超过 30 秒没有新结果就隐藏。只接收房主建议的好友无需安装推理环境，也不会收到该数字。模型训练配置为四人，其他人数的结果仅供参考。推荐动作的百分比另计。
+
+### Windows 显卡与出牌速度
+
+| 电脑配置 | 运行方式 |
+| --- | --- |
+| RTX 2060 级或以上独显 | 建议起点，配合近期桌面 CPU 使用。属于选型估计，未逐卡实测。 |
+| GTX 10/16 系列、其他支持 DX12 的 NVIDIA、AMD Radeon、Intel 核显或独显 | 可尝试 DirectML。旧卡、核显或双显卡笔记本可能受驱动、共享内存或默认适配器影响。 |
+| 无可用 DX12 显卡、驱动不支持 DirectML，或 GPU 初始化失败 | 默认包使用 CPU。老 CPU 或多名 AI 同时行动时可能明显变慢，体验不佳。Apple Silicon 默认也用 CPU。 |
+
+Windows 默认使用 CPU + [DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)，无需额外安装 CUDA。**建议实测 p95 ≤ 150 毫秒**。常规出牌的时间参考约为普通模式 300 毫秒、快速模式 150 毫秒，具体随卡牌效果和倍速变化。150–300 毫秒建议用普通速度，持续超过 300 毫秒可先关掉胜率、减少 AI 队友。F7 另有约 0.6 秒的接管等待。
+
+Windows 双击启动器后，在 `%LOCALAPPDATA%\SpireCoop\launcher.log` 搜索 `Combat latency`。每 30 次未命中缓存的战斗推理记录一次，p95 表示约 95% 的这些请求不超过该耗时。用预热后几组数据判断。实测 Ryzen 7 7800X3D + RTX 5070 Ti，回放 33 个战斗中决策，关闭胜率与结果缓存，DirectML 中位数约 42 毫秒，纯 CPU 约 74–84 毫秒。仅计本地策略推理，联机等待和动画另计。
 
 ## 三、进阶：强制 CPU / 升级 GPU 或手动 Python 安装（可选）
 

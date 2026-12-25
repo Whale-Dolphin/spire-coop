@@ -36,6 +36,7 @@ internal static class Program
         Run("HumanFirstWaitTracker_TimerResetAndLogOnce", TestHumanFirstWaitTracker);
         Run("ModSettings_SaveLoadAndDefaults", TestModSettingsRoundTrip);
         Run("WireCodec_DecisionReplyCommUsed", TestWireDecisionReplyCommUsed);
+        Run("TeamWinEstimate_OptionalOrderedAndRunScoped", TestTeamWinEstimate);
         Run("MpM1AdvisorRoute_NeverUses9002InMultiplayer", TestMpM1AdvisorRoute);
         Run("MpM1Mapper_Combat_CardEnemyAllyPotionEndTurnWait", TestMpM1MapperCombat);
         Run("MpM1Mapper_Map_TravelCoordAndScreenIndex", TestMpM1MapperMap);
@@ -557,6 +558,38 @@ internal static class Program
         }
     }
 
+    private static void TestTeamWinEstimate()
+    {
+        var estimate = new TeamWinEstimate();
+        Assert(estimate.BeginRequest() == 0, "off by default");
+        var request = WireCodec.Encode(WireMessageType.DecisionRequest, new DecisionRequestMeta(),
+            BuildSyntheticSpob(0, new[] { new[] { 1, 0, -1, -1, -1, 0, 0 } }));
+        Assert(!WireCodec.DecodeFrame(request).JsonText.Contains("team_win_ticket"), "no ticket while off");
+        estimate.SetEnabled(true);
+        var raw = WireCodec.Encode(WireMessageType.StateEvent, new { p_win = 0.75, team_win_ticket = 2 });
+        var reply = WireCodec.DeserializeJson<StateEventMessage>(WireCodec.DecodeFrame(raw));
+        Assert(reply.TeamWinTicket == 2, "team win event");
+        long stale = estimate.BeginRequest();
+        estimate.Observe(estimate.BeginRequest(), reply.TeamWinProbability, 100);
+        estimate.Observe(stale, 0.5, 200);
+        foreach (double? bad in new double?[] { -1, 1.1, double.NaN, double.PositiveInfinity })
+            estimate.Observe(estimate.BeginRequest(), bad, 300);
+        Assert(estimate.Read(400) == 0.75 && estimate.Read(30100) == null, "ordered updates and expiry");
+        long oldRun = estimate.BeginRequest();
+        estimate.Reset();
+        estimate.Observe(oldRun, 1, 30200);
+        Assert(estimate.Read(30200) == null, "late reply after new run ignored");
+        estimate.Observe(estimate.BeginRequest(), 0, 30201);
+        Assert(estimate.Read(30201) == 0, "zero is valid");
+        long pending = estimate.BeginRequest();
+        estimate.SetEnabled(false);
+        estimate.SetEnabled(true);
+        estimate.Observe(pending, 1.0, 30202);
+        Assert(estimate.Read(30202) == null && !estimate.Unavailable(30202), "toggle discards late result");
+        estimate.Observe(estimate.BeginRequest(), null, 30300);
+        Assert(estimate.Unavailable(30301), "prediction errors are explicit");
+    }
+
     private static void TestWireDecisionReplyCommUsed()
     {
         var reply = new DecisionReplyMessage
@@ -716,6 +749,30 @@ internal static class Program
         Assert(mapped.Success && mapped.Best != null && mapped.Best.Action == "choose" && mapped.Best.Index == 2 && mapped.Best.AllyIndex == 0,
             "MEND maps to campfire button index + target ally");
         Assert(mapped.Best!.Label.Contains("Mend", StringComparison.Ordinal), "MEND label preserved");
+
+        // Extra campfire actions after Smith + Heal: one Mend button, three
+        // target rows and a separate Proceed arrow. Neither index is a default.
+        var remaining = new List<MpM1ActionDescriptor>();
+        for (int ally = 0; ally < 3; ally++)
+        {
+            remaining.Add(new() { Kind = MpM1DecisionKind.Rest, Verb = MpM1ActionVerb.ChooseOption,
+                Label = $"Mend -> AI {ally + 1}", ScreenIndex = 0, AllyIndex = ally,
+                IsMend = true, RequiresScreenMapping = true });
+        }
+        remaining.Add(new() { Kind = MpM1DecisionKind.Rest, Verb = MpM1ActionVerb.Proceed,
+            Label = "Proceed", ScreenIndex = 1, RequiresScreenMapping = true });
+        for (int ally = 0; ally < 3; ally++)
+        {
+            var pick = MpM1AdviceMapping.MapReply(MakeReply(ally, true, (ally, 1f, false)), remaining);
+            Assert(pick.Best is { Index: 0 } && pick.Best.AllyIndex == ally &&
+                pick.Best.Label == $"Mend -> AI {ally + 1}", $"MEND targets ally {ally}");
+        }
+        var exit = MpM1AdviceMapping.MapReply(MakeReply(3, true, (3, 1f, false)), remaining);
+        Assert(exit.Best is { Index: 1, AllyIndex: -1 }, "Proceed cannot click Mend");
+        remaining[0] = new() { Kind = MpM1DecisionKind.Rest, Verb = MpM1ActionVerb.ChooseOption,
+            Label = "Mend", ScreenIndex = 0, IsMend = true };
+        Assert(!MpM1AdviceMapping.MapReply(MakeReply(0, true, (0, 1f, false)), remaining).Success,
+            "Mend without a target must not open the picker");
     }
 
     private static void TestMpM1MapperTreasure()

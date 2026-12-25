@@ -8,8 +8,8 @@
 
 - **Unified Solo Base (`SpireToE2EStudent`, 70.6M params)**: native SpireHost tokenization + 6-layer SwiGLU Transformer covering all 6 characters (`IRONCLAD`, `SILENT`, `DEFECT`, `REGENT`, `NECROBINDER`, `FOOL`).
 - **Multiplayer Cooperative Models (`Global B2` & `M1/M2`)**: supports both single-frame team-wide **Global B2 (`team_global_b2/1`)** with native combat `WAIT` and ego-frame **M1/M2 (`mp_spire_student/1`)**.
-- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.3)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click setup command copy button (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights; pure solo `:9002` stays compatible with standalone Spire Mentor).
-- **Local Co-op Inference Server (`spire-coop-mod-server`)**: loopback TCP (`127.0.0.1:19042`) with `--device auto` (probed CUDA `bf16`/`fp16` on Windows/Linux, automatic `fp32` CPU fallback on macOS/CPU hosts) and **human-lead co-op assist** (AI partners wait for human players to vote first, follow human map/shared-event votes, and avoid claiming treasure relics already picked by teammates).
+- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.4)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click setup command copy button (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights; pure solo `:9002` stays compatible with standalone Spire Mentor).
+- **Local Co-op Inference Server (`spire-coop-mod-server`)**: loopback TCP (`127.0.0.1:19042`) with `--device auto` (DirectML on Windows, CUDA first in CUDA-enabled environments, CPU on Mac) and **human-lead co-op assist** (AI partners wait for human players to vote first, follow human map/shared-event votes, and avoid claiming treasure relics already picked by teammates).
 
 > **Disclaimer**: *Slay the Spire 2* is copyright Mega Crit Games. This project is independent and **not affiliated with or endorsed by Mega Crit Games**. This repository contains **no game assets, no game binaries/DLLs, no `catalog.json`, and no trained model weights**.
 >
@@ -29,13 +29,31 @@ Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=37
 | Your installation | Download | What it does |
 |---|---|---|
 | No SpireCoop yet | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Includes the Mod, Step 112 weights, launcher and both runtimes |
-| Subscribed to SpireCoop on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Downloads the weights and sets up the AI runtime. Steam manages the Mod |
+| Subscribed to SpireCoop on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Includes the critic and downloads the policy and runtime. Steam manages the Mod |
 
 Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts can choose **Copy download link** on the main menu and paste it into a browser. For later sessions, start SpireCoop Launcher or Start-SpireCoop.command on the desktop and the game connects automatically.
 
 On Windows, the installer closes automatically on success. You can then delete the extracted folder. The AI runs in the background and exits after five idle minutes without a game connection.
 
 Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and reuses verified Step 112 weights.
+
+### AI team win estimate (off by default)
+
+Enable **AI team win estimate (multiplayer)** in Mod settings under HUD, or open SpireCoop → Settings during a run. The next local co-op decision loads the model. The top-right badge estimates the team's chance of winning the entire run. Switching it off hides the number and stops new predictions. Both ZIPs include the Step 112 cal4 critic. The Workshop subscription alone contains no weights.
+
+Estimates run on the CPU in the background at most once every two seconds and expire after 30 seconds. Guests who only receive host advice need no AI runtime and do not receive this estimate. The training configuration used four seats. Treat other party sizes as experimental. Action probabilities are separate.
+
+### Windows GPU support and card timing
+
+| Hardware | What to expect |
+| --- | --- |
+| RTX 2060-class dedicated GPU or better | Suggested starting point with a recent desktop CPU. Individual models have not all been tested. |
+| GTX 10/16 series or other DX12-capable NVIDIA, AMD Radeon or Intel GPUs | Try DirectML. Older drivers, integrated graphics and the default adapter on dual-GPU laptops can affect performance. |
+| No usable DX12 adapter, unsupported DirectML driver or GPU initialization failure | CPU fallback. Older CPUs or several AI teammates may cause noticeable delays. Apple Silicon also defaults to CPU. |
+
+The default Windows package uses CPU + [DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html) without a separate CUDA install. **Target p95 ≤ 150 ms**. Typical card timing budgets are around 300 ms at normal speed and 150 ms in fast mode. Effects and speed settings vary. At 150–300 ms try normal speed. Above 300 ms, disable estimates or reduce AI seats. F7 also allows about 0.6 seconds to take control.
+
+After starting the Windows launcher, search `%LOCALAPPDATA%\SpireCoop\launcher.log` for `Combat latency`. Every 30 uncached combat evaluations, p95 reports the time within which about 95% completed. Check several groups after warm-up. In a replay of 33 in-combat decisions on a Ryzen 7 7800X3D + RTX 5070 Ti with predictions and result caching disabled, median policy latency was about 42 ms using DirectML and 74–84 ms on CPU alone. These times exclude networking and animation.
 
 #### In-Game Tips
 - **Draggable HUD Panel**: Left-drag anywhere on the Global / Advice / AI teammates card to reposition it; double-click or right-click to snap back to default.
@@ -141,7 +159,7 @@ spire-coop-mod-server \
 ```
 
 - **Global B2 (`team_global_b2/1`)**: Scores every active combat seat's actions from a single absolute-seat frame with `team_features` and native combat `WAIT` (`--no-global-wait` to disable).
-- **`--device auto`**: Probes CUDA with a tiny kernel before loading — uses `cuda` (`bf16` on SM ≥ 8.0, `fp16` on older CUDA) on Windows/Linux NVIDIA GPUs, and falls back cleanly to `cpu` (`fp32`) on macOS (Apple Silicon CPU outperforms MPS on batch-1 frames) or driver errors.
+- **`--device auto`** probes CUDA, DirectML, then CPU. The default Windows package uses DirectML. CUDA requires a CUDA-enabled PyTorch build.
 - **Human-Lead Co-op Assist (default ON)**: AI partners wait for human seats to vote first (`--human-first-grace-s 20`), follow human map and shared-event votes (`--no-follow-human`), and avoid claiming treasure relics already voted for by teammates (`--no-avoid-treasure-collision`).
 - **Host vs. Friends (4-Player Steam P2P Sync)**: Only the **host** runs the local Python server and weights. Vanilla friends can join lobbies with zero mods (`affects_gameplay: false`); friends subscribed to `SpireCoop` + `BaseLib` automatically receive host-pushed live probabilities over Steam P2P (`mp_share_advice_mode`: `"team_all"` / `"own_seat"` / `"off"`).
 

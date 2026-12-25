@@ -190,6 +190,10 @@ internal static class SimMpM1Runtime
             return;
         }
 
+        bool showWin = SpireMentorModConfig.AiTeamWin && SimMp.IsMultiplayer && !SimActions.HostSyncOnly;
+        if (_client != null && _client.TeamWin.SetEnabled(showWin) && !showWin && _client.IsConnected)
+            _ = StopTeamWinAsync(_client);
+
         // Auto-export vocab.json + catalog.json on main menu as soon as ModelDb is ready,
         // and hot-re-export if SpireCoop Launcher later drops/updates vocab_seed.json while
         // the game is already sitting on the main menu or not yet connected.
@@ -242,6 +246,12 @@ internal static class SimMpM1Runtime
         _controller.TickMainThread();
     }
 
+    private static async Task StopTeamWinAsync(InferenceClient client)
+    {
+        try { await client.SendStateEventAsync(new StateEventMessage { Event = "team_win_off" }); }
+        catch (Exception ex) { ModLog.Warn($"Team win stop skipped: {ex.Message}"); }
+    }
+
     public static void EnsureRunConfigured(RunState run)
     {
         if (_installed && Enabled && !ReferenceEquals(run, _configuredRun))
@@ -254,7 +264,7 @@ internal static class SimMpM1Runtime
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
     public const string WorkshopInstallerUrl =
-        "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.3/SpireCoop-Workshop.zip";
+        "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.4/SpireCoop-Workshop.zip";
 
     // The Steam overlay can prompt for an empty filename on ZIP links.
     // Only write to the clipboard in response to an explicit button press.
@@ -612,6 +622,7 @@ internal static class SimMpM1Runtime
     private static void ConfigureControllerForRun(RunState run)
     {
         _configuredRun = run;
+        _client?.TeamWin.Reset();
         bool isHost = RunManager.Instance?.NetService?.Type != NetGameType.Client || SimAiPartnerSession.Active != null;
         if (!IsConnected && isHost)
         {

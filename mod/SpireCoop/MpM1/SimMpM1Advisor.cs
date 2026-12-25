@@ -133,7 +133,7 @@ internal sealed class SimMpM1Advisor
             onReady(advisorGeneration, screen, screen.LocalAdvice);
             return;
         }
-        if (screen != null && screen.OptionCount == 1 && screen.AdviceFor != "map_select")
+        if (screen != null && screen.OptionCount == 1 && screen.MendIndex < 0 && screen.AdviceFor != "map_select")
         {
             string onlyLabel = screen.OptionLabels.Count > 0 && !string.IsNullOrWhiteSpace(screen.OptionLabels[0])
                 ? screen.OptionLabels[0]

@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import struct
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -234,6 +236,8 @@ class GlobalB2PolicyBackend:
         import torch
 
         self._net = net
+        self.win_factory = None
+        self._combat_ms: list[float] = []
         self._tok = tokenizer
         self._torch = torch
         self._dev = torch.device(device.torch_device)
@@ -338,11 +342,15 @@ class GlobalB2PolicyBackend:
         if device.is_dml_hybrid:
             from spire_coop.mod_bridge.dml_trunk import OnnxDirectMLTrunk
 
-            net.external_trunk = OnnxDirectMLTrunk.from_student(net, cache_dir=ckpt.parent)
+            try:
+                net.external_trunk = OnnxDirectMLTrunk.from_student(net, cache_dir=ckpt.parent)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("DirectML model initialization failed, using CPU: %s", exc)
+                device = InferenceDevice("cpu", "fp32", device.cpu_threads)
         net.eval()
         if device.autocast_enabled:
             set_model_amp_dtype(net, device.dtype)
-        return cls(
+        backend = cls(
             net,
             tokenizer,
             device=device,
@@ -354,6 +362,16 @@ class GlobalB2PolicyBackend:
             top_k=top_k,
             temperature=temperature,
         )
+        # Capture configuration only. No critic file access, weights or network until opt-in.
+        actor_meta = {k: st.get(k) for k in ("vocab_hash", "vocab_registry", "team_features")}
+
+        def make_win_predictor():
+            from spire_coop.mod_bridge.team_win import TeamWinPredictor
+
+            return TeamWinPredictor.load(ckpt, actor_meta, tokenizer, catalog, stu_cfg, team_features)
+
+        backend.win_factory = make_win_predictor
+        return backend
 
     # ------------------------------------------------------------------ state
 
@@ -428,7 +446,19 @@ class GlobalB2PolicyBackend:
         mask[0, : len(enc.legal)] &= torch.from_numpy(enc.legal)
         batch = {k: (v.to(self._dev) if torch.is_tensor(v) else v) for k, v in batch.items()}
         with torch.inference_mode():
-            z = self._net.policy(batch, bf16=self._autocast)
+            try:
+                z = self._net.policy(batch, bf16=self._autocast)
+            except Exception as exc:
+                if self.device != "dml-hybrid" or self._net.external_trunk is None:
+                    raise
+                # Only the trunk was offloaded. All fp32 parameters are still resident on CPU.
+                logging.getLogger(__name__).warning("DirectML inference failed, retrying on CPU: %s", exc)
+                self._net.external_trunk = None
+                self.device = "cpu"
+                self.device_label = "CPU"
+                self._combat_ms.clear()
+                self._logit_cache.clear()
+                z = self._net.policy(batch, bf16=False)
         return z[0, : len(enc.legal)].float().cpu().numpy()
 
     def _softmax(self, logits: np.ndarray) -> np.ndarray:
@@ -460,6 +490,7 @@ class GlobalB2PolicyBackend:
 
         if frame_is_ego and seat != 0:
             raise ValueError("Global B2 needs raw absolute-seat frames (frame_is_ego=True is unsupported)")
+        started = time.perf_counter()
         frame = parse_frame(spob)
         n_actions = int(frame.n_actions)
         if n_actions <= 0:
@@ -481,6 +512,13 @@ class GlobalB2PolicyBackend:
                 logits = cached
         if logits is None:
             logits = self._logits(enc)
+            if enc.in_combat:
+                self._combat_ms.append((time.perf_counter() - started) * 1000)
+                if len(self._combat_ms) >= 30:
+                    p50, p95 = np.percentile(self._combat_ms, [50, 95])
+                    print(f"[SpireCoop] Combat latency ({self.device}, 30 uncached): "
+                          f"p50={p50:.0f}ms p95={p95:.0f}ms", flush=True)
+                    self._combat_ms.clear()
             if key is not None:
                 self._logit_cache[key] = logits
                 while len(self._logit_cache) > _LOGIT_CACHE_SIZE:

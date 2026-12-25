@@ -34,6 +34,7 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Potions;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -131,6 +132,11 @@ internal sealed class SimScreenDecision
     /// <summary>Executes "pick option i". Main thread. Returns false if it
     /// could not be executed (screen gone, index invalid).</summary>
     public Func<int, bool> Choose = _ => false;
+
+    // MEND is a single button but each teammate is a distinct legal move.
+    public int MendIndex = -1;
+    public Func<int, bool>? ChooseMend;
+    public int RestProceedIndex = -1;
 
     public string ScreenName = "";
 
@@ -618,23 +624,37 @@ internal static class SimScreenAdvice
         // An option still has to be in room.Options: after a selection the
         // game drops it from the list first and swaps the buttons later
         // (UpdateRestSiteOptions), and clicking a stale button throws (#731).
-        // Co-op's Mend (heal a teammate) opens a teammate picker autoplay
-        // cannot answer, and the advisor does not see teammates' HP to judge
-        // it; it stays a human-only option.
+        // Never re-enter a selection, including one the player started manually.
+#if SPIRE_MP_M1
+        if (NRun.Instance?.GlobalUi?.TargetManager is { IsInSelection: true })
+        {
+            return null;
+        }
+#endif
         var buttons = UiHelper.FindAll<NRestSiteButton>(room)
-            .Where(b => GodotObject.IsInstanceValid(b) && b.Option.IsEnabled
-                && room.Options.Contains(b.Option)
+            .Where(b => GodotObject.IsInstanceValid(b) && !b.IsQueuedForDeletion() && b.Option.IsEnabled
+                && room.Options.Any(option => ReferenceEquals(option, b.Option))
 #if SPIRE_MP_M1
                 && (b.Option.OptionId != "MEND" || (SimMp.IsMultiplayer && SimMpM1Runtime.Enabled)))
 #else
                 && b.Option.OptionId != "MEND")
 #endif
             .ToList();
+        if (buttons.Any(b => !b.IsEnabled || !b.IsVisibleInTree()
+#if SPIRE_MP_M1
+                || b._executingOption
+#endif
+            ))
+        {
+            return null;
+        }
+        NProceedButton? proceed = room.ProceedButton;
+        bool canProceed = proceed != null && GodotObject.IsInstanceValid(proceed) &&
+            proceed.IsVisibleInTree() && proceed.IsEnabled;
         if (buttons.Count == 0)
         {
             // Option already taken: what is left is the proceed click.
-            NProceedButton? proceed = room.ProceedButton;
-            if (proceed == null || !GodotObject.IsInstanceValid(proceed) || !proceed.IsEnabled)
+            if (!canProceed || proceed == null)
             {
                 return null;
             }
@@ -668,6 +688,22 @@ internal static class SimScreenAdvice
 
         RunState? runState = RunManager.Instance.DebugOnlyGetState();
         Player? me = LocalContext.GetMe(runState);
+        int mend = buttons.FindIndex(b => b.Option.OptionId == "MEND");
+        int leave = -1;
+        var nodes = buttons.Select(b => (Control?)b).ToList();
+        var refs = buttons.Select(b => (object?)b.Option).ToList();
+#if SPIRE_MP_M1
+        // Extra campfire actions can coexist with the exit arrow.
+        if (canProceed && SimMp.IsMultiplayer && SimMpM1Runtime.Enabled)
+        {
+            leave = buttons.Count;
+            labels.Add(L10n.T("Proceed"));
+            nodes.Add(proceed);
+            refs.Add(null);
+            options.Add(new() { ["index"] = leave, ["action"] = NonCombatBridgeProtocol.ProceedAction,
+                ["label"] = labels[leave], ["enabled"] = true });
+        }
+#endif
         Dictionary<string, object> state = new()
         {
             [NonCombatBridgeProtocol.TypeField] = NonCombatBridgeProtocol.RestSiteState,
@@ -679,16 +715,72 @@ internal static class SimScreenAdvice
         {
             AdviceFor = NonCombatBridgeProtocol.RestSiteState,
             State = state,
-            OptionCount = buttons.Count,
+            OptionCount = labels.Count,
             OptionLabels = labels,
-            Signature = "rest:" + string.Join("|", buttons.Select(b => b.Option.OptionId)),
+            Signature = "rest:" + string.Join("|", buttons.Select(b => b.Option.OptionId)) +
+                        (leave >= 0 ? "|proceed" : ""),
             Screen = room,
             ScreenName = nameof(NRestSiteRoom),
-            OptionRefs = buttons.Select(b => (object?)b.Option).ToList(),
-            OptionNodes = buttons.Select(b => (Control?)b).ToList(),
-            Choose = index => ClickHolder(buttons, index),
+            OptionRefs = refs,
+            OptionNodes = nodes,
+            MendIndex = mend,
+            RestProceedIndex = leave,
+#if SPIRE_MP_M1
+            ChooseMend = mend < 0 ? null : ally => TryMend(room, buttons[mend], runState, me, ally),
+#endif
+            Choose = index =>
+            {
+                if (index >= 0 && index == leave && proceed != null &&
+                    GodotObject.IsInstanceValid(proceed) && proceed.IsEnabled && proceed.IsVisibleInTree())
+                {
+                    TaskHelper.RunSafely(UiHelper.Click(proceed));
+                    return true;
+                }
+                return index != mend && ClickHolder(buttons, index);
+            },
         };
     }
+
+#if SPIRE_MP_M1
+    private static bool TryMend(NRestSiteRoom room, NRestSiteButton button, RunState? run, Player? me, int ally)
+    {
+        if (run == null || me == null || !ReferenceEquals(NRestSiteRoom.Instance, room) ||
+            !button.IsEnabled || button._isUnclickable || button._executingOption ||
+            NRun.Instance?.GlobalUi?.TargetManager is not { IsInSelection: false } manager)
+        {
+            return false;
+        }
+        int seat = RestSiteMend.TargetSeat(run.Players.Count, run.Players.ToList().IndexOf(me), ally);
+        if (seat < 0)
+        {
+            return false;
+        }
+        Player target = run.Players[seat];
+        var character = room.GetCharacterForPlayer(target);
+        if (character == null || !GodotObject.IsInstanceValid(character) ||
+            !character.IsVisibleInTree() || !ReferenceEquals(character.Player, target))
+        {
+            return false;
+        }
+
+        // ForceClick starts the native choice synchronously up to SelectionFinished.
+        // Only answer the picker created by this exact option. The game owns the
+        // resulting network choice, heal, relic triggers and room advancement.
+        button.ForceClick();
+        if (!manager.IsInSelection || !ReferenceEquals(manager._nodeFilter?.Target, button.Option) ||
+            !manager.AllowedToTargetNode(character))
+        {
+            return false;
+        }
+        manager.OnNodeHovered(character);
+        if (!manager.IsInSelection || !ReferenceEquals(manager.HoveredNode, character))
+        {
+            return false;
+        }
+        manager.FinishTargeting(cancel: false);
+        return true;
+    }
+#endif
 
     // ------------------------------------------------------------------
     // Card bundles, the crystal sphere, and the end of the run
@@ -1139,6 +1231,26 @@ internal static class SimScreenAdvice
         }
     }
 
+    // v0.115 tracks each player's pending event effect separately. Older builds
+    // don't expose this state, so keep the UI and vote checks on those builds.
+    private static readonly MethodInfo? PlayerEventStateMethod =
+        typeof(EventSynchronizer).GetMethod("GetPlayerEventState",
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
+            null, new[] { typeof(Player) }, null);
+    private static readonly FieldInfo? LastOptionTaskField =
+        PlayerEventStateMethod?.ReturnType.GetField("lastOptionTask",
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+    private static bool EventOptionResolving(Player? me)
+    {
+        if (me == null || LastOptionTaskField == null || PlayerEventStateMethod == null)
+        {
+            return false;
+        }
+        object? state = PlayerEventStateMethod.Invoke(RunManager.Instance.EventSynchronizer, new object[] { me });
+        return state != null && LastOptionTaskField.GetValue(state) is System.Threading.Tasks.Task { IsCompleted: false };
+    }
+
     private static SimScreenDecision? DescribeEvent()
     {
         if (Engine.GetMainLoop() is not SceneTree tree)
@@ -1151,26 +1263,34 @@ internal static class SimScreenAdvice
         {
             return null;
         }
-        if (!IsCurrentRoom(RunManager.Instance.DebugOnlyGetState(), RoomType.Event) || !IsCurrentEvent(room))
-        {
-            return null;
-        }
-        List<NEventOptionButton> options = UiHelper.FindAll<NEventOptionButton>(room)
-            .Where(o => GodotObject.IsInstanceValid(o) && !o.Option.IsLocked)
-            .ToList();
-        if (options.Count == 0)
-        {
-            return null;
-        }
-
         RunState? runState = RunManager.Instance.DebugOnlyGetState();
-        Player? me = LocalContext.GetMe(runState);
-        if (SimMp.HasVotedOnEvent(me))
+        if (runState?.CurrentRoom is not EventRoom live || !IsCurrentEvent(room))
         {
-            // Co-op shared event: our vote is in; the options stay up for the
-            // others'. Pressing again (or the looping-event escape pressing
-            // another option) would change it.
             return null;
+        }
+        Player? me = LocalContext.GetMe(runState);
+        EventModel ev = live.LocalMutableEvent;
+        List<NEventOptionButton> options = UiHelper.FindAll<NEventOptionButton>(room)
+            .Where(o => GodotObject.IsInstanceValid(o) && !o.IsQueuedForDeletion() &&
+                o.IsVisibleInTree() && o.IsEnabled && !o.Option.IsLocked &&
+                ReferenceEquals(o.Event, ev) &&
+                (ev.IsFinished ? o.Option.IsProceed : ev.CurrentOptions.Contains(o.Option)))
+            .ToList();
+        EventPageAction action = EventPageRule.Evaluate(EventOptionResolving(me), ev.IsFinished,
+            SimMp.HasVotedOnEvent(me), options.Count, options.Count == 1 && options[0].Option.IsProceed);
+        if (action == EventPageAction.Wait)
+        {
+            return null;
+        }
+        if (action == EventPageAction.Proceed)
+        {
+            string label = L10n.T("Proceed");
+            var proceed = LocalDecision(NonCombatBridgeProtocol.EventState, room, nameof(NEventRoom),
+                label, label, index => ChooseEventOption(room, options, index),
+                $"event:{ev.Id.Entry}:{EventPageKey(runState)}:proceed");
+            proceed.OptionRefs.Add(options[0].Option);
+            proceed.OptionNodes.Add(options[0]);
+            return proceed;
         }
         Dictionary<string, object> state = new()
         {
@@ -1196,7 +1316,7 @@ internal static class SimScreenAdvice
             ScreenName = "NEventRoom",
             OptionRefs = options.Select(o => (object?)o.Option).ToList(),
             OptionNodes = options.Select(o => (Control?)o).ToList(),
-            Choose = index => ChooseEventOption(room, index),
+            Choose = index => ChooseEventOption(room, options, index),
         };
     }
 
@@ -1367,28 +1487,22 @@ internal static class SimScreenAdvice
         return "";
     }
 
-    private static bool ChooseEventOption(Node room, int index)
+    private static bool ChooseEventOption(Node room, List<NEventOptionButton> options, int index)
     {
-        if (!GodotObject.IsInstanceValid(room))
+        // Use the same filtered list that produced the decision. Retired buttons
+        // can still occupy index zero in the scene tree during a page change.
+        if (!GodotObject.IsInstanceValid(room) || !ReferenceEquals(NEventRoom.Instance, room) ||
+            index < 0 || index >= options.Count)
         {
             return false;
         }
-        List<NEventOptionButton> options = UiHelper.FindAll<NEventOptionButton>(room)
-            .Where(o => GodotObject.IsInstanceValid(o) && !o.Option.IsLocked)
-            .ToList();
-        if (index < 0 || index >= options.Count)
+        var button = options[index];
+        if (!GodotObject.IsInstanceValid(button) || button.IsQueuedForDeletion() ||
+            !button.IsVisibleInTree() || !button.IsEnabled || button.Option.IsLocked)
         {
             return false;
         }
-        // A click after the event moved on (into a spawned combat) NREs
-        // inside the button's own handler -- the autopilot hit this on seed
-        // 1007 and lost the run to it. Same guard here.
-        if (NEventRoom.Instance == null)
-        {
-            Logger.Log("[SimScreenAdvice] Event room is transitioning; not clicking.");
-            return false;
-        }
-        TaskHelper.RunSafely(UiHelper.Click(options[index]));
+        TaskHelper.RunSafely(UiHelper.Click(button));
         return true;
     }
 

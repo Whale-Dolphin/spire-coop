@@ -74,6 +74,45 @@ class HandshakeExpectation:
     min_mod_version: str = "0.1.0"
 
 
+class _TeamWinSession:
+    """One low-priority, non-queued critic job per client. No work for legacy clients."""
+
+    def __init__(self, factory: Callable, log: Callable) -> None:
+        self.factory = factory
+        self.log = log
+        self.predictor = None
+        self.task = None
+        self.next_at = 0.0
+
+    def stop(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
+        self.predictor = None
+
+    def schedule(self, writer, ticket: int, spob: bytes, seat: int) -> None:
+        if self.task is not None and not self.task.done():
+            return
+        if time.monotonic() >= self.next_at:
+            self.task = asyncio.create_task(self._send(writer, ticket, spob, seat))
+
+    async def _send(self, writer, ticket: int, spob: bytes, seat: int) -> None:
+        try:
+            if self.predictor is None:
+                self.predictor = await asyncio.to_thread(self.factory)
+            p = await asyncio.to_thread(self.predictor.predict, spob, seat)
+            self.next_at = time.monotonic() + 2.0
+        except Exception as exc:
+            self.log(f"Team win estimate unavailable: {exc}")
+            self.next_at = time.monotonic() + 30.0
+            p = None
+        try:
+            await write_envelope(writer, WireMessageType.STATE_EVENT, {
+                "event": "team_win", "team_win_ticket": ticket, "p_win": p,
+            })
+        except (ConnectionError, RuntimeError):
+            pass
+
+
 class MultiplayerInferenceServer:
     """Asyncio loopback TCP server wrapping a `PolicyBackend`."""
 
@@ -152,6 +191,7 @@ class MultiplayerInferenceServer:
         return None
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        win = None
         handshaked = False
         global_actions = False
         deferred: set[asyncio.Task[None]] = set()
@@ -221,6 +261,9 @@ class MultiplayerInferenceServer:
 
                 if env.msg_type == WireMessageType.STATE_EVENT:
                     event_name = str(env.meta.get("event", ""))
+                    if win is not None and event_name in ("run_started", "run_ended", "team_win_off"):
+                        win.stop()
+                        win = None
                     if event_name in ("run_started", "run_ended"):
                         self._intention_cache.clear()
                         self._backend.reset_episode()
@@ -238,9 +281,19 @@ class MultiplayerInferenceServer:
                     task = await self._handle_decision(
                         writer, env.meta, env.binary_payload, global_actions=global_actions
                     )
-                    if task is not None:
+                    if isinstance(task, asyncio.Task):
                         deferred.add(task)
                         task.add_done_callback(deferred.discard)
+                    elif task is True:
+                        ticket = env.meta.get("team_win_ticket")
+                        factory = getattr(self._backend, "win_factory", None)
+                        if factory is not None and type(ticket) is int and 0 < ticket < 2**63:
+                            if win is None:
+                                win = _TeamWinSession(factory, self._log)
+                            win.schedule(writer, ticket, env.binary_payload, env.meta["seat"])
+                        elif win is not None:
+                            win.stop()
+                            win = None
                     continue
 
                 await write_envelope(
@@ -256,6 +309,8 @@ class MultiplayerInferenceServer:
             # Drop malformed / HTTP traffic silently without echoing back HTTP responses.
             pass
         finally:
+            if win is not None:
+                win.stop()
             self._active_clients = max(0, self._active_clients - 1)
             self._last_activity_ts = self._clock()
             if deferred:
@@ -281,8 +336,8 @@ class MultiplayerInferenceServer:
         spob: bytes,
         *,
         global_actions: bool = False,
-    ) -> asyncio.Task[None] | None:
-        """Answers one DECISION_REQUEST; returns the task of a deferred (awaiting_human) reply, if any."""
+    ) -> asyncio.Task[None] | bool | None:
+        """Return True only after a valid decision, a task for deferral, or None for an error."""
         req_id = meta.get("request_id")
         try:
             validate_decision_request(meta, spob, allow_global_actions=global_actions)
@@ -418,7 +473,7 @@ class MultiplayerInferenceServer:
         if assist_json is not None:
             reply["assist"] = assist_json
         await write_envelope(writer, WireMessageType.DECISION_REPLY, reply)
-        return None
+        return True
 
 
 def build_arg_parser() -> argparse.ArgumentParser:

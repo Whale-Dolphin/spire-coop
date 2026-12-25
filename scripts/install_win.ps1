@@ -67,7 +67,7 @@ function Write-InstalledMarker([string]$Version, [string]$PythonPath, [string]$D
     $markerPath = Join-Path $Root "installed.json"
     $obj = [ordered]@{
         schema = 1
-        version = if ($Version) { $Version } else { "0.1.3" }
+        version = if ($Version) { $Version } else { "0.1.4" }
         port = 19042
         device_hint = $DeviceHint
         protocol_registered = $ProtocolOk
@@ -241,7 +241,7 @@ if ($BundledModels) {
     }
 }
 
-# 3. Layer 3: Pure-Python App (~150 KB, copied from Full Bundle or downloaded & SHA-256 verified)
+# 3. Layer 3: App and critic ( copied from Full Bundle or downloaded & SHA-256 verified)
 if ($BundledApp) {
     Write-Host "[SpireCoop] Installing bundled app code -> $AppDir..." -ForegroundColor Cyan
     if (Test-Path $AppDir) { Remove-Item -Recurse -Force $AppDir }

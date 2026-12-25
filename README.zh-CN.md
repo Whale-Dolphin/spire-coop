@@ -8,8 +8,8 @@
 
 - **统一单人基座（`SpireToE2EStudent`，70.6M 参数）**：原生 SpireHost 编码前端 + 6 层 SwiGLU Transformer 主干，单模型覆盖全部 6 个角色（铁甲战士、静默猎手、故障机器人、摄政者、死灵编织者、愚者）。
 - **多人合作模型（`Global B2` 与 `M1/M2`）**：同时支持单帧全队联合决策的 **Global B2（`team_global_b2/1`）**（原生战斗等待协同）与自我视角 **M1/M2（`mp_spire_student/1`）**。
-- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.3）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制安装命令按钮（零外部进程）、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板；纯单人 `:9002` 保持兼容原版 Spire Mentor）。
-- **本机回环推理服务（`spire-coop-mod-server`）**：自动识别权重格式（`127.0.0.1:19042`），支持 `--device auto`（Windows/Linux NVIDIA 显卡自动 CUDA `bf16`/`fp16`，Mac/无 GPU 自动回退 `fp32` CPU）与**人类优先协作**（地图/共享事件等真人先投票并跟随、宝箱避免抢队友已选遗物）。
+- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.4）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制安装命令按钮（零外部进程）、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板；纯单人 `:9002` 保持兼容原版 Spire Mentor）。
+- **本机回环推理服务（`spire-coop-mod-server`）**：自动识别权重格式（`127.0.0.1:19042`），支持 `--device auto`（Windows 默认 DirectML，支持 CUDA 的独立环境优先使用 CUDA，Mac 默认 CPU）与**人类优先协作**（地图/共享事件等真人先投票并跟随、宝箱避免抢队友已选遗物）。
 
 > **免责声明**：《杀戮尖塔2》（*Slay the Spire 2*）版权归 Mega Crit Games 所有。本项目为独立研究与工程实现，**与游戏开发商无任何关联，亦未获得其背书**。本仓库**不包含任何游戏资产、游戏二进制/DLL、`catalog.json` 或任何训练权重**。
 >
@@ -29,15 +29,33 @@
 | 你的情况 | 下载 | 包含内容 |
 |---|---|---|
 | 还没有 SpireCoop | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Mod、Step 112 权重、启动器和两个平台的运行环境 |
-| 已在创意工坊订阅 SpireCoop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 双击安装器，联网下载并校验权重、配置运行环境。Mod 由 Steam 管理 |
+| 已在创意工坊订阅 SpireCoop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 内含胜率模型，联网安装运行环境并校验下载的策略权重。Mod 由 Steam 管理 |
 
 1. 完整解压 ZIP。Windows x64 双击 **`Install-SpireCoop.bat`**，Apple Silicon Mac 双击 **`Install-SpireCoop.command`**。不要直接在压缩包内运行。
-2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制下载链接」，粘贴到浏览器地址栏下载小包。安装时可保持游戏开启。
+2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制下载链接」，粘贴到浏览器地址栏下载工坊助手。安装时可保持游戏开启。
 3. 进入主菜单，等待导出词表和 AI 就绪。GitHub 完整版可自动唤醒服务。工坊版需要房主双击桌面的 SpireCoop Launcher 或 Start-SpireCoop.command，游戏会自动连接。Windows 支持 DirectML，设备不可用时可使用 CPU。
 
 Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件夹，AI 会在后台运行。游戏断开且空闲 5 分钟后，服务会自动退出。
 
 旧版启动器用户请手动安装一次对应的新版包。启动器从仓库的 `configs/release.json` 读取更新信息。同一份 Step 112 权重按 SHA-256 缓存，可直接复用。
+
+### AI 胜率预测（默认关闭）
+
+在 Mod 设置的 HUD 区域勾选 **AI 胜率预测（多人）**，局内也能从右上角 SpireCoop → 设置切换。下一次本机多人决策时才加载模型，右上角显示整局团队通关概率。关闭后立即隐藏并停止发起预测。两种 ZIP 都含 Step 112 cal4，工坊订阅本身不含权重。
+
+预测在 CPU 后台运行，最多每两秒更新一次，超过 30 秒没有新结果就隐藏。只接收房主建议的好友无需安装推理环境，也不会收到该数字。模型训练配置为四人，其他人数的结果仅供参考。推荐动作的百分比另计。
+
+### Windows 显卡与出牌速度
+
+| 电脑配置 | 运行方式 |
+| --- | --- |
+| RTX 2060 级或以上独显 | 建议起点，配合近期桌面 CPU 使用。属于选型估计，未逐卡实测。 |
+| GTX 10/16 系列、其他支持 DX12 的 NVIDIA、AMD Radeon、Intel 核显或独显 | 可尝试 DirectML。旧卡、核显或双显卡笔记本可能受驱动、共享内存或默认适配器影响。 |
+| 无可用 DX12 显卡、驱动不支持 DirectML，或 GPU 初始化失败 | 默认包使用 CPU。老 CPU 或多名 AI 同时行动时可能明显变慢，体验不佳。Apple Silicon 默认也用 CPU。 |
+
+Windows 默认使用 CPU + [DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)，无需额外安装 CUDA。**建议实测 p95 ≤ 150 毫秒**。常规出牌的时间参考约为普通模式 300 毫秒、快速模式 150 毫秒，具体随卡牌效果和倍速变化。150–300 毫秒建议用普通速度，持续超过 300 毫秒可先关掉胜率、减少 AI 队友。F7 另有约 0.6 秒的接管等待。
+
+Windows 双击启动器后，在 `%LOCALAPPDATA%\SpireCoop\launcher.log` 搜索 `Combat latency`。每 30 次未命中缓存的战斗推理记录一次，p95 表示约 95% 的这些请求不超过该耗时。用预热后几组数据判断。实测 Ryzen 7 7800X3D + RTX 5070 Ti，回放 33 个战斗中决策，关闭胜率与结果缓存，DirectML 中位数约 42 毫秒，纯 CPU 约 74–84 毫秒。仅计本地策略推理，联机等待和动画另计。
 
 #### 游戏内实用操作
 - **自由拖动概率面板**：鼠标左键按住左侧「全局最优 / 建议 / AI 队友」卡片任意位置即可拖动摆放，双击左键或右键单击恢复默认停靠位置。
@@ -143,7 +161,7 @@ spire-coop-mod-server \
 ```
 
 - **Global B2 模型支持（`team_global_b2/1`）**：基于单帧绝对座位输入与 `team_features` 同时评估全队可行动座位的动作，支持原生战斗等待（可用 `--no-global-wait` 关闭）。
-- **`--device auto` 自动设备选择**：启动时先做微型内核探针，Windows / Linux NVIDIA 显卡自动启用 `cuda`（Ampere SM ≥ 8.0 用 `bf16`，更早架构用 `fp16`）；macOS / 无可用 CUDA 环境自动安全回退到 `cpu`（`fp32`，单帧批大小下 Apple Silicon CPU 快于 MPS）。
+- **`--device auto`** 启动时按 CUDA、DirectML、CPU 的顺序探测。Windows 默认包用 DirectML 加速，另装 CUDA 版 PyTorch 后可使用 CUDA。
 - **人类优先协作（默认开启）**：在地图选路、共享事件、宝箱选遗物界面，AI 队友默认先等待真人玩家投票（`--human-first-grace-s 20`），并跟随真人地图/共享事件选择（`--no-follow-human` 可关）、避让队友已选宝箱遗物（`--no-avoid-treasure-collision` 可关）。
 - **房主与好友分工（4 人 Steam P2P 实时同步）**：仅**房主**需要启动本机 Python 推理服务与自备权重。不装 Mod 的 Steam 好友可直接加入房间与 AI 队友同玩（`affects_gameplay: false`）；订阅了 `SpireCoop` + `BaseLib` 的好友无需 Python、无需 GPU、无需权重，开局后自动向房主订阅并在原生 HUD 中实时查看概率面板（房主可通过 `mp_share_advice_mode` 控制 `"team_all"` / `"own_seat"` / `"off"`）。
 

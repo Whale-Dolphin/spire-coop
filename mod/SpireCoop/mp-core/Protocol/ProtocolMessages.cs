@@ -111,6 +111,8 @@ public sealed class DecisionRequestMeta
     [JsonPropertyName("global_actions")] public bool GlobalActions { get; set; }
     /// <summary>Seats played by humans (every seat without an AI partner); null = not stated.</summary>
     [JsonPropertyName("human_seats")] public int[]? HumanSeats { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("team_win_ticket")] public long TeamWinTicket { get; set; }
 }
 
 public sealed class DecisionReplyMessage
@@ -142,6 +144,8 @@ public sealed class WaitForEntry
 
 public sealed class StateEventMessage
 {
+    [JsonPropertyName("team_win_ticket")] public long TeamWinTicket { get; set; }
+    [JsonPropertyName("p_win")] public double? TeamWinProbability { get; set; }
     [JsonPropertyName("event")] public string Event { get; set; } = "";
     [JsonPropertyName("seat")] public int Seat { get; set; } = -1;
     [JsonPropertyName("board_epoch")] public ulong BoardEpoch { get; set; }

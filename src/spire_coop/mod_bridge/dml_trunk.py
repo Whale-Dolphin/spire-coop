@@ -283,6 +283,8 @@ class OnnxDirectMLTrunk:
         so.log_severity_level = 3
         prov = providers or ["DmlExecutionProvider", "CPUExecutionProvider"]
         sess = ort.InferenceSession(str(onnx_path), sess_options=so, providers=prov)
+        if "DmlExecutionProvider" in prov and "DmlExecutionProvider" not in sess.get_providers():
+            raise RuntimeError("DirectML provider unavailable for the full ONNX trunk")
         return cls(sess, onnx_path)
 
     def __call__(self, x_tr: Any, tr_mask: Any) -> Any:

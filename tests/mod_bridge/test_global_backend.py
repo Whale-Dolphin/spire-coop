@@ -190,6 +190,63 @@ def test_rejects_ego_frames_and_bad_checkpoints(synth) -> None:
                                  allow_compat_vocab=False)
 
 
+def test_directml_runtime_failure_retries_once_on_cpu(synth) -> None:
+    vocab, tok, raw = synth
+    be, net = _backend(tok, vocab)
+    be.device = "dml-hybrid"
+    net.external_trunk = object()
+    cpu_policy = net.policy
+
+    def policy(batch, *, bf16):
+        if net.external_trunk is not None:
+            raise RuntimeError("simulated device failure")
+        return cpu_policy(batch, bf16=bf16)
+
+    net.policy = policy
+    result = _infer(be, raw, 0, global_actions=True)
+    assert result.action_index >= 0 and be.device == "cpu" and net.calls == 1
+    assert net.external_trunk is None
+
+
+def test_optional_team_win(synth) -> None:
+    from unittest.mock import Mock
+    from spire_coop.mod_bridge.server import _TeamWinSession
+
+    factory = Mock()
+    factory.return_value.predict.return_value = 0.75
+    win = _TeamWinSession(factory, print)
+
+    class Writer:
+        def __init__(self):
+            self.reader = asyncio.StreamReader()
+
+        def write(self, data):
+            self.reader.feed_data(data)
+
+        async def drain(self):
+            pass
+
+    async def go():
+        writer = Writer()
+        factory.assert_not_called()
+        win.schedule(writer, 5, synth[2], 2)
+        win.schedule(writer, 6, synth[2], 1)
+        await win.task
+        win.schedule(writer, 7, synth[2], 1)
+        event = await read_envelope(writer.reader)
+        assert event.msg_type == WireMessageType.STATE_EVENT
+        assert event.meta == {"event": "team_win", "p_win": 0.75, "team_win_ticket": 5}
+        factory.return_value.predict.assert_called_once_with(synth[2], 2)
+        win.stop()
+        assert win.predictor is None
+        broken = _TeamWinSession(Mock(side_effect=OSError("missing critic")), print)
+        broken.schedule(writer, 8, synth[2], 2)
+        await broken.task
+        assert (await read_envelope(writer.reader)).meta["p_win"] is None
+
+    asyncio.run(go())
+
+
 def test_server_negotiates_global_actions_and_relays_wait_for(synth) -> None:
     vocab, tok, raw = synth
     be, net = _backend(tok, vocab)
@@ -197,6 +254,8 @@ def test_server_negotiates_global_actions_and_relays_wait_for(synth) -> None:
     owners, verbs = _rows(spob)
     net.row_logits = _logits_favoring(owners, verbs, 0)
     server = MultiplayerInferenceServer(be, HandshakeExpectation(), port=0)
+    from unittest.mock import Mock
+    be.win_factory = Mock()
     hello = {"protocol_version": 1, "schema_version": 1, "global_actions": True}
     req = {"request_id": 5, "seat": 2, "n_seats": 3, "mode": "partner", "allow_wait": True, "comm_mode": False,
            "board_epoch": 3, "teammate_comm": [], "global_actions": True}
@@ -248,6 +307,7 @@ def test_server_negotiates_global_actions_and_relays_wait_for(synth) -> None:
     # Seat 0 never sent a partner request -> human; the partner waits for it.
     assert rep["is_wait"] is True and rep["wait_for"]["seat"] == 0 and rep["wait_for"]["is_human"] is True
     old = envs[3].meta  # old single-seat client keeps working
+    be.win_factory.assert_not_called()
     assert old["is_wait"] is False and 0 <= old["action_index"] < len(kept)
 
 

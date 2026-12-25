@@ -29,6 +29,9 @@ def workshop(out, config):
     with ZipFile(mod) as archive:
         if json.loads(archive.read("SpireCoop/SpireCoop.json"))["version"] != version:
             raise ValueError("Mod version mismatch")
+    critic = out / "critic.pt"
+    if digest(critic) != config["critic_sha256"]:
+        raise ValueError("Wrong Step 112 critic")
     config.update(app_version=version, mod_version=version, mod_sha256=digest(mod))
     config.pop("app_sha256", None)
     config["app_url"] = f"https://github.com/Whale-Dolphin/spire-coop/releases/download/v{version}/{WORKSHOP}"
@@ -45,6 +48,8 @@ def workshop(out, config):
                     put(package, "app/" + name, app.read(name).replace(b"\r\n", b"\n"))
         # For manual installs and app updates. Workshop's Mod is always managed by Steam.
         put(package, "app/SpireCoop.zip", mod.read_bytes())
+        # Include inside app/ so installers and in-place updates keep it together.
+        package.write(critic, "app/critic.pt", compress_type=ZIP_DEFLATED, compresslevel=1)
         put(package, "app/manifest.json", json.dumps(config, indent=2).encode())
     config["app_sha256"] = digest(out / WORKSHOP)
     CONFIG.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")

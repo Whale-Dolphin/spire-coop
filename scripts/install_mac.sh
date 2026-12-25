@@ -136,7 +136,7 @@ if [[ -n "${BUNDLE_DIR}" && -d "${BUNDLE_DIR}/models" ]]; then
     done
 fi
 
-# 2. Layer 3: Pure-Python App (~150 KB, from Full Bundle or auto-downloaded)
+# 2. Layer 3: App and critic ( from Full Bundle or auto-downloaded)
 if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/app/spirecoop_launcher.py" ]]; then
     echo "[SpireCoop] Installing bundled app code -> ${APP_DIR}..."
     rm -rf "${APP_DIR}"
@@ -150,7 +150,7 @@ else
         APP_SHA=""
     fi
     APP_ZIP="${TMP_DIR}/spirecoop-app.zip"
-    echo "[SpireCoop] Downloading Launcher app code (~150 KB)..."
+    echo "[SpireCoop] Downloading Launcher app bundle..."
     curl -fsSL "${APP_URL}" -o "${APP_ZIP}"
     verify_sha256 "${APP_ZIP}" "${APP_SHA}"
 
@@ -241,7 +241,7 @@ import json, sys, time
 out, ver, py_exe, launcher, proto = sys.argv[1:6]
 data = {
     "schema": 1,
-    "version": ver or "0.1.3",
+    "version": ver or "0.1.4",
     "port": 19042,
     "device_hint": "auto",
     "protocol_registered": proto == "true",

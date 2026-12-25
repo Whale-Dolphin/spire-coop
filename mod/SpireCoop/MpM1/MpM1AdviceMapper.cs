@@ -399,6 +399,17 @@ internal static class MpM1AdviceMapper
 
     private static MpM1ActionDescriptor DescribeProceed(MpM1DecisionKind kind, SimScreenDecision? screen)
     {
+        if (kind == MpM1DecisionKind.Rest)
+        {
+            return new MpM1ActionDescriptor
+            {
+                Kind = kind,
+                Verb = MpM1ActionVerb.Proceed,
+                Label = L10n.T("Proceed"),
+                ScreenIndex = screen?.RestProceedIndex,
+                RequiresScreenMapping = screen != null,
+            };
+        }
         if (kind == MpM1DecisionKind.Shop)
         {
             return new MpM1ActionDescriptor
@@ -448,7 +459,7 @@ internal static class MpM1AdviceMapper
                 {
                     int targetSeat = act.Aux;
                     string allyName = (targetSeat >= 0 && targetSeat < run.Players.Count)
-                        ? $"{run.Players[targetSeat].Character.Id.Entry} (P{targetSeat + 1})"
+                        ? $"{SeatName(run, targetSeat)} (P{targetSeat + 1})"
                         : $"P{targetSeat + 1}";
                     int? allyIdx = AllyIndexForSeat(run, localSeat, targetSeat);
                     return new MpM1ActionDescriptor

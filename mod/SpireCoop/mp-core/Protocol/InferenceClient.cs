@@ -29,6 +29,7 @@ public sealed class InferenceClient : IDisposable
     }
 
     public int Port => _port;
+    public TeamWinEstimate TeamWin { get; } = new();
     public bool IsConnected => _connected && _tcp != null && _tcp.Connected && _stream != null;
     public HelloAckMessage? LastHandshake { get; private set; }
 
@@ -73,6 +74,7 @@ public sealed class InferenceClient : IDisposable
         TimeSpan timeout,
         CancellationToken ct = default)
     {
+        meta.TeamWinTicket = meta.NSeats > 1 ? TeamWin.BeginRequest() : 0;
         NetworkStream stream = _stream ?? throw new InvalidOperationException("Not connected.");
         ulong reqId = meta.RequestId != 0 ? meta.RequestId : (ulong)Interlocked.Increment(ref _nextRequestId);
         meta.RequestId = reqId;
@@ -144,6 +146,13 @@ public sealed class InferenceClient : IDisposable
                         }
                         break;
                     }
+                    case WireMessageType.StateEvent:
+                    {
+                        var evt = WireCodec.DeserializeJson<StateEventMessage>(env.Value);
+                        if (evt.Event == "team_win" && ReferenceEquals(_stream, stream))
+                            TeamWin.Observe(evt.TeamWinTicket, evt.TeamWinProbability, Environment.TickCount64);
+                        break;
+                    }
                     case WireMessageType.Error:
                     {
                         ErrorMessage err = WireCodec.DeserializeJson<ErrorMessage>(env.Value);
@@ -193,6 +202,7 @@ public sealed class InferenceClient : IDisposable
     public void Disconnect()
     {
         _connected = false;
+        TeamWin.Reset();
         try { _rxCts?.Cancel(); } catch { }
         try { _stream?.Dispose(); } catch { }
         try { _tcp?.Dispose(); } catch { }

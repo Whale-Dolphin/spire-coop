@@ -125,6 +125,7 @@ public sealed class SpireMentorModConfig : SimpleModConfig
     public static bool ShowMapMarkers { get; set; } = true;
 
     public static bool ShowWinBar { get; set; } = true;
+    public static bool AiTeamWin { get; set; } = false;
 
     /// <summary>Skip purely decorative combat effects (card trails, buff and
     /// debuff flashes) -- see SimReduceEffects. Visual only; takes effect for
@@ -334,6 +335,7 @@ public sealed class SpireMentorModConfig : SimpleModConfig
         AddRow(optionContainer, L10n.T("Show engine numbers (scores, eval)"), nameof(ShowNumbers), CreateRawTickboxControl);
         AddRow(optionContainer, L10n.T("Show map markers + route"), nameof(ShowMapMarkers), CreateRawTickboxControl);
         AddRow(optionContainer, L10n.T("Show win chance bar"), nameof(ShowWinBar), CreateRawTickboxControl);
+        AddRow(optionContainer, L10n.T("AI team win estimate (multiplayer)"), nameof(AiTeamWin), CreateRawTickboxControl);
         AddRow(optionContainer, L10n.T("Reduce combat effects"), nameof(ReduceEffects), CreateRawTickboxControl);
 
         if (AiPartnersShown)
@@ -402,6 +404,7 @@ public sealed class SpireMentorModConfig : SimpleModConfig
             cfg.AddLiveRow(container, L10n.T("Show engine numbers (scores, eval)"), nameof(ShowNumbers), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Show map markers + route"), nameof(ShowMapMarkers), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Show win chance bar"), nameof(ShowWinBar), cfg.CreateRawTickboxControl);
+            cfg.AddLiveRow(container, L10n.T("AI team win estimate (multiplayer)"), nameof(AiTeamWin), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Reduce combat effects"), nameof(ReduceEffects), cfg.CreateRawTickboxControl);
             if (AiPartnersShown)
             {

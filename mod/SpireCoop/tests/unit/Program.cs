@@ -17,6 +17,18 @@ void Check(string name, string? actual, string? expected)
     Console.WriteLine($"FAIL {name}: got {actual ?? "<null>"}, want {expected ?? "<null>"}");
 }
 
+// Jungle Maze Adventure: the shared vote clears while the two old buttons
+// are still visible. A stale vote must never swallow the final Proceed.
+Check("event: initial choice", EventPageRule.Evaluate(false, false, false, 2, false).ToString(), "Choose");
+Check("event: vote already sent", EventPageRule.Evaluate(false, false, true, 2, false).ToString(), "Wait");
+Check("event: cleared votes during reward", EventPageRule.Evaluate(true, false, false, 2, false).ToString(), "Wait");
+Check("event: result not drawn", EventPageRule.Evaluate(false, true, false, 0, false).ToString(), "Wait");
+Check("event: stale choice on finished page", EventPageRule.Evaluate(false, true, false, 1, false).ToString(), "Wait");
+Check("event: stale vote on proceed", EventPageRule.Evaluate(false, true, true, 1, true).ToString(), "Proceed");
+Check("event: normal proceed", EventPageRule.Evaluate(false, true, false, 1, true).ToString(), "Proceed");
+Check("event: sole real choice stays a choice", EventPageRule.Evaluate(false, false, false, 1, false).ToString(), "Choose");
+Check("event: waiting on shared single choice", EventPageRule.Evaluate(false, false, true, 1, false).ToString(), "Wait");
+
 // GameVersionFormat.Normalize: release_info.json "version" -> wire game_version.
 Check("canonical 0.111", GameVersionFormat.Normalize("v0.111.0"), "v0.111.0");
 Check("canonical 0.107", GameVersionFormat.Normalize("v0.107.1"), "v0.107.1");
@@ -549,6 +561,21 @@ Check("travel: the next move re-arms with the flag never dropped",
 Check("travel: arrival clears", travel.Suppress(false, 4, 1_000 + 2 * stuck + 5).ToString(), "False");
 Check("travel: a later move on the same count starts a fresh clock",
     travel.Suppress(true, 4, 10 * stuck).ToString(), "True");
+
+// The MEND target is indexed among other players, regardless of hero identity.
+for (int count = 2; count <= 4; count++)
+{
+    for (int actor = 0; actor < count; actor++)
+    {
+        var others = Enumerable.Range(0, count).Where(s => s != actor).ToArray();
+        for (int ally = 0; ally < others.Length; ally++)
+            Check($"Mend {count}p actor {actor} ally {ally}",
+                RestSiteMend.TargetSeat(count, actor, ally).ToString(), others[ally].ToString());
+    }
+}
+Check("Mend has no implicit target", RestSiteMend.TargetSeat(4, 0, -1).ToString(), "-1");
+Check("Mend stale seat", RestSiteMend.TargetSeat(3, 0, 2).ToString(), "-1");
+Check("Mend missing local player", RestSiteMend.TargetSeat(3, -1, 0).ToString(), "-1");
 
 // TeammateTargetPick: an AnyAlly play's teammate (GH #1017). The players in
 // run order; us second of four. allyIndex counts the others, as allies[] does.

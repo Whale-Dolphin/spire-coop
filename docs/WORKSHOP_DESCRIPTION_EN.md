@@ -1,5 +1,11 @@
 [h1]SpireCoop — Unified Solo & Co-op AI Partners + Team Probability Coach for Slay the Spire 2[/h1]
 
+[h2]AI team win estimate and hardware[/h2]
+Enable AI team win estimate (multiplayer) in the HUD settings. Off by default. The next local co-op decision loads the critic. The top-right badge estimates the chance of winning the run, updated at most every two seconds in the background on CPU. Trained with four seats. Other party sizes are experimental. Host advice subscribers do not receive this local estimate.
+
+Windows uses DirectML without CUDA. An RTX 2060-class GPU or better with a recent CPU is a suggested starting point. DX12-capable GTX 10/16, RTX, Radeon and Intel GPUs can try acceleration. Missing DX12 support or driver failures mean CPU fallback, which can feel slow on older hardware. Apple Silicon defaults to CPU.
+Aim for warmed-up p95 ≤ 150 ms in Combat latency logs. Typical card timing is about 150 ms fast or 300 ms normal. Above 300 ms, try fewer AI seats and turn estimates off. One 7800X3D + RTX 5070 Ti replay of 33 in-combat decisions measured about 42 ms median policy latency with DirectML and 74–84 ms on CPU.
+
 [b]SpireCoop[/b] is a unified [b]Single-Player + Multiplayer[/b] AI advisor and cooperative AI teammate mod for [i]Slay the Spire 2[/i]. It preserves the full solo Coach / Hints / Autoplay experience while adding 2–4 player neural AI teammates, team-wide joint probability views (Global B2 / M1), human-lead co-op assist, and [b]4-player Steam P2P live advice sync[/b].
 
 [quote][b]Important Notes[/b]

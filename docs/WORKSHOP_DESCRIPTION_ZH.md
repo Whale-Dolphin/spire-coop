@@ -1,5 +1,12 @@
 [h1]SpireCoop — 《杀戮尖塔2》单人 + 多人合作 AI 队友与全队概率教练[/h1]
 
+[h2]AI 胜率预测（默认关闭）[/h2]
+更新到 v0.1.4 后，在 Mod 设置的 HUD 区域或局内 SpireCoop → 设置勾选「AI 胜率预测（多人）」。下次本机多人决策才加载模型，右上角显示整局团队通关概率。CPU 后台最多每两秒估算一次，关闭后停止。模型训练使用四人局，其他人数仅供参考。只接收房主建议的好友无需安装本机 AI，也不会显示此预测。
+
+[h2]Windows 显卡和出牌速度[/h2]
+默认使用 DirectML，无需 CUDA。建议 RTX 2060 级或以上独显搭配较新的 CPU，这是估计的起点。支持 DX12 的 GTX 10/16、RTX、AMD Radeon 和 Intel 显卡都可尝试。没有可用的 DX12 设备、驱动不兼容或 GPU 启动失败时使用 CPU，老电脑可能明显卡顿。Apple Silicon 默认用 CPU。
+出牌节奏参考为快速约 150 ms、普通约 300 ms，效果和倍速会影响实际时间。建议在 %LOCALAPPDATA%\SpireCoop\launcher.log 中查找 Combat latency，预热后 p95 ≤ 150 ms 较理想，持续超过 300 ms 可关闭胜率、减少 AI。实测一台 7800X3D + RTX 5070 Ti 回放 33 个战斗中决策，策略推理中位数约 42 ms，纯 CPU 约 74–84 ms，具体因机器和负载而异。
+
 [b]SpireCoop[/b] 是面向《杀戮尖塔2》（Slay the Spire 2）的[b]单人 + 多人统一版[/b] AI 教练与联机 AI 队友 Mod：既完整保留单人模式下的教练/提示/AI 代打体验，又支持 2–4 人联机添加神经网络 AI 队友、全队联合概率视图（Global B2 / M1）以及[b]全队 4 人 Steam P2P 实时建议同步[/b]。
 
 [quote][b]重要提示[/b]
