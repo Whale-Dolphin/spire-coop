@@ -91,3 +91,9 @@ simulators your machine can run without excessive scheduler wait.
 
 Use `--bf16` on supported devices to opt into bfloat16 autocast. Keep precision
 fixed across checkpoints. Recovery refuses to mix FP32 and BF16 results.
+
+With `--pipeline`, each process alternates between two groups of up to
+`--batch-size` hosts and automatically enables refill. While one group runs
+policy inference the host thread pool advances the other. Budget for up to
+`2 * processes * batch_size` simulators. To compare at fixed host count,
+halve the batch size when switching from refill to pipeline mode.

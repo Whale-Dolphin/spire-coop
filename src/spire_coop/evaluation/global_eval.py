@@ -8,6 +8,7 @@ import hashlib
 import json
 import multiprocessing
 import time
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
@@ -217,15 +218,19 @@ def _advance(item):
     return slot, episode, frame
 
 
-def _roll(policy, episodes, refill, pool=None):
+def _roll(policy, episodes, refill, pool=None, width=None):
     pending = [(slot, ep, None) for slot, ep in enumerate(episodes)]
     dispatch = map if pool is None else pool.map
-    while pending:
+    width = width or len(pending) or 1
+    # ThreadPoolExecutor.map submits eagerly. Keep both groups in flight so the
+    # simulator can process the next group while the current one is on device.
+    groups = deque(dispatch(_advance, pending[i : i + width]) for i in range(0, len(pending), width))
+    while groups:
         active = []
         frames = []
         # The next action for each host depends on its own previous reply.
         # Ordered map preserves the policy batch order despite variable host latency.
-        for slot, episode, frame in dispatch(_advance, pending):
+        for slot, episode, frame in groups.popleft():
             while episode is None:
                 yield frame
                 episode = refill(slot)
@@ -236,13 +241,14 @@ def _roll(policy, episodes, refill, pool=None):
                 frames.append(frame)
                 active.append((slot, episode))
         if not active:
-            return
+            continue
         with torch.inference_mode():
             rows = policy.rank(frames)
             pending = [
                 (slot, ep, np.exp(row[: frame.sample.n_actions]))
                 for (slot, ep), row, frame in zip(active, rows, frames, strict=True)
             ]
+        groups.append(dispatch(_advance, pending))
 
 
 def _resume(path, seeds, fingerprint):
@@ -288,10 +294,13 @@ def main(argv=None):
         "--host-threads", type=int, default=1, help="concurrent host steps per process with --refill"
     )
     parser.add_argument("--refill", action="store_true", help="start another game when a slot finishes")
+    parser.add_argument("--pipeline", action="store_true", help="overlap two batches of hosts per process")
     parser.add_argument("--resume-from", type=Path, help="read completed games from a prior output directory")
     args = parser.parse_args(argv)
     if min(args.games, args.batch_size, args.processes) < 1:
         parser.error("games, processes and batch size must be positive")
+    if args.pipeline:
+        args.refill = True
     if args.host_threads < 1 or (args.host_threads > 1 and not args.refill):
         parser.error("host threads must be positive and multiple threads require --refill")
     seeds = make_seeds(args.games, args.seats, args.seed_file)
@@ -385,7 +394,8 @@ def _run_lane(args, lane, seeds):
     records = []
     try:
         drivers = []
-        for slot in range(min(args.batch_size, len(seeds))):
+        slots = args.batch_size * (2 if args.pipeline else 1)
+        for slot in range(min(slots, len(seeds))):
             host = HostProcess(
                 HostConfig(
                     command=(args.host_cmd,),
@@ -410,13 +420,15 @@ def _run_lane(args, lane, seeds):
         threads = min(len(drivers), args.host_threads)
         with (
             (args.out_dir / filename).open("x") as out,
-            ThreadPoolExecutor(threads) if threads > 1 else nullcontext() as pool,
+            ThreadPoolExecutor(threads) if threads > 1 or args.pipeline else nullcontext() as pool,
         ):
             while len(records) < len(seeds):
                 width = min(len(drivers), len(seeds) - len(records))
                 episodes = [refill(j) for j in range(width)]
                 batch = (
-                    _roll(policy, episodes, refill, pool) if args.refill else evaluate_batch(policy, episodes)
+                    _roll(policy, episodes, refill, pool, args.batch_size)
+                    if args.refill
+                    else evaluate_batch(policy, episodes)
                 )
                 for record in batch:
                     records.append(record)

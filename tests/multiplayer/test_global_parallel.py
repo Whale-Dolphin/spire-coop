@@ -79,3 +79,33 @@ def test_refill_preserves_slot_and_policy_replies(monkeypatch, tmp_path, threads
     ck.write_bytes(b"other")
     with pytest.raises(ValueError, match="checkpoint"):
         ev.main([*args, str(tmp_path / "third"), "--resume-from", str(out)])
+
+
+def test_pipeline_overlaps_host_steps_and_drains_short_group():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    other_host_started = Event()
+    first_forward_done = Event()
+    batches = []
+
+    def game(idx, turns):
+        for i in range(turns):
+            if idx == 2 and i == 0:
+                other_host_started.set()
+                assert first_forward_done.wait(timeout=5)
+            reply = yield SimpleNamespace(idx=idx, sample=SimpleNamespace(n_actions=2))
+            assert reply.argmax() == idx % 2
+        return idx
+
+    class Policy:
+        def rank(self, frames):
+            batches.append([frame.idx for frame in frames])
+            assert other_host_started.wait(timeout=5)
+            first_forward_done.set()
+            return np.array([[0.0, -1.0] if f.idx % 2 == 0 else [-1.0, 0.0] for f in frames])
+
+    with ThreadPoolExecutor(1) as pool:
+        records = list(ev._roll(Policy(), [game(0, 1), game(1, 1), game(2, 3)], lambda _: None, pool, 2))
+    assert batches == [[0, 1], [2], [2], [2]]
+    assert records == [0, 1, 2]
