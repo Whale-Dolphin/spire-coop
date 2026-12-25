@@ -34,8 +34,8 @@ jobs:
           $py = uv python find 3.12 --managed-python
           Copy-Item -LiteralPath (Split-Path -Parent $py) -Recurse -Destination runtime
           $exe = ".\runtime\python.exe"
-          uv pip install --python $exe --link-mode copy torch --index-url https://download.pytorch.org/whl/cpu
-          uv pip install --python $exe --link-mode copy numpy onnx onnxruntime-directml
+          uv pip install --python $exe --target runtime/Lib/site-packages --link-mode copy torch --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --python $exe --target runtime/Lib/site-packages --link-mode copy numpy onnx onnxruntime-directml
           & $exe -B -c "import torch,numpy,onnx,onnxruntime as ort; assert 'DmlExecutionProvider' in ort.get_available_providers(); print(torch.__version__)"
           if ($LASTEXITCODE) { throw "Windows runtime invalid" }
           tar.exe -czf runtime-win-x64.tar.gz runtime
@@ -47,7 +47,7 @@ jobs:
           uv python install 3.12 --no-bin
           py="$(uv python find 3.12 --managed-python)"
           cp -a "$(cd "$(dirname "$py")/.." && pwd -P)" runtime
-          uv pip install --python runtime/bin/python3 --link-mode copy torch numpy
+          uv pip install --python runtime/bin/python3 --target runtime/lib/python3.12/site-packages --link-mode copy torch numpy
           runtime/bin/python3 -B -c "import torch,numpy; print(torch.__version__)"
           COPYFILE_DISABLE=1 tar -czf runtime-mac-arm64.tar.gz runtime
       - uses: actions/upload-artifact@v4
