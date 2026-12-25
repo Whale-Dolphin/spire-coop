@@ -1,5 +1,7 @@
 @echo off
 setlocal EnableDelayedExpansion
+set "PYTHONHOME="
+set "PYTHONPATH="
 set "PYTHONUTF8=1"
 chcp 65001 >nul 2>&1
 title SpireCoop AI Launcher
@@ -43,7 +45,9 @@ if not defined LAUNCHER (
 )
 
 echo [SpireCoop] Starting local multiplayer AI server (127.0.0.1:19042)...
-"%PY%" -u "%LAUNCHER%" %*
+set "MODE="
+if /i "%LAUNCHER%"=="%APPDATA_ROOT%\app\spirecoop_launcher.py" set "MODE=--background"
+"%PY%" -u "%LAUNCHER%" %MODE% %*
 set "RC=%errorlevel%"
 if not "%RC%"=="0" (
     echo.

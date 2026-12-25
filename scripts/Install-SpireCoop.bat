@@ -1,5 +1,7 @@
 @echo off
 setlocal EnableDelayedExpansion
+set "PYTHONHOME="
+set "PYTHONPATH="
 chcp 65001 >nul 2>&1
 title SpireCoop AI One-Click Installer
 

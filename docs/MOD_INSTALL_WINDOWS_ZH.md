@@ -31,6 +31,8 @@
 2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制下载链接」，粘贴到浏览器地址栏下载小包。安装时可保持游戏开启。
 3. 进入主菜单，等待导出词表和 AI 就绪。GitHub 完整版可自动唤醒服务。工坊版需要房主双击桌面的 SpireCoop Launcher 或 Start-SpireCoop.command，游戏会自动连接。Windows 支持 DirectML，设备不可用时可使用 CPU。
 
+Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件夹，AI 会在后台运行。游戏断开且空闲 5 分钟后，服务会自动退出。
+
 旧版启动器用户请手动安装一次对应的新版包。启动器从仓库的 `configs/release.json` 读取更新信息。同一份 Step 112 权重按 SHA-256 缓存，可直接复用。
 
 ## 三、进阶：强制 CPU / 升级 GPU 或手动 Python 安装（可选）

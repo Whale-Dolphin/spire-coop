@@ -296,7 +296,7 @@ if ($BundledStartBat) {
         @"
 @echo off
 chcp 65001 >nul 2>&1
-"%LOCALAPPDATA%\SpireCoop\runtime\python.exe" -u "%LOCALAPPDATA%\SpireCoop\app\spirecoop_launcher.py" %*
+"$PythonExe" -u "%LOCALAPPDATA%\SpireCoop\app\spirecoop_launcher.py" --background %*
 if errorlevel 1 pause
 "@ | Set-Content -Path $StartBat -Encoding ASCII
     }
@@ -323,13 +323,13 @@ if (-not $NoShortcut) {
     }
 }
 
-Write-Host "[SpireCoop] Install complete! Future launches double-click 'SpireCoop Launcher' (auto-updates in <1s)." -ForegroundColor Green
-
 if (-not $NoStart) {
-    $launchArgs = @("-u", (Join-Path $AppDir "spirecoop_launcher.py"), "--updated", "--idle-exit-s", "300")
+    $launchArgs = @("-u", (Join-Path $AppDir "spirecoop_launcher.py"), "--updated", "--background")
     if ($BundledModels -or -not $BundledApp) { $launchArgs += "--install-mod" }
     if ($GameDir) {
-        $launchArgs += @("--game-dir", $GameDir)
+        $launchArgs += @("--game-dir", (Resolve-Path -LiteralPath $GameDir).Path)
     }
     & $PythonExe @launchArgs
+    if ($LASTEXITCODE -ne 0) { throw "AI startup failed. See $Root\launcher.log" }
 }
+Write-Host "[SpireCoop] Install complete. You can delete the extracted installer folder." -ForegroundColor Green

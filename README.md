@@ -33,6 +33,8 @@ Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=37
 
 Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts can choose **Copy download link** on the main menu and paste it into a browser. For later sessions, start SpireCoop Launcher or Start-SpireCoop.command on the desktop and the game connects automatically.
 
+On Windows, the installer closes automatically on success. You can then delete the extracted folder. The AI runs in the background and exits after five idle minutes without a game connection.
+
 Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and reuses verified Step 112 weights.
 
 #### In-Game Tips

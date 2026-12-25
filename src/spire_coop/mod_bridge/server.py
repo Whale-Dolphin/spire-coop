@@ -20,7 +20,7 @@ import dataclasses
 import os
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from spire_coop import __version__ as SPIRE_COOP_VERSION
 from spire_coop.mod_bridge.backend import DummyPolicyBackend, PolicyBackend, load_policy_backend
@@ -520,7 +520,7 @@ def assist_config_from_args(args: argparse.Namespace) -> AssistConfig:
     )
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, *, on_listening: Callable[[], None] | None = None) -> None:
     ap = build_arg_parser()
     args = ap.parse_args(argv)
 
@@ -582,6 +582,8 @@ def main(argv: list[str] | None = None) -> None:
         )
         idle_s = max(0.0, float(args.idle_exit_s))
         try:
+            if on_listening is not None:
+                on_listening()
             if idle_s <= 0.0:
                 await asyncio.Event().wait()
             else:

@@ -4,6 +4,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -97,6 +98,43 @@ def test_windows_powershell_manifest_and_marker(tmp_path, monkeypatch):
     marker.write_text('{"protocol_registered":true}', encoding="utf-8-sig")
     launcher.write_installed_marker(version="0.1.2", port=19042, device_hint="auto")
     assert json.loads(marker.read_text(encoding="utf-8"))["protocol_registered"] is True
+
+
+def test_background_launcher_handoff(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "app_data_root", lambda: tmp_path)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+
+    def start(cmd, **opts):
+        assert "--background" not in cmd
+        assert cmd.count("--auto-wake") == 1
+        assert "--install-mod" in cmd
+        assert opts["cwd"] == tmp_path
+        assert opts["stdin"] == subprocess.DEVNULL
+        assert opts["stdout"].name == str(tmp_path / "launcher.log")
+        assert opts["stderr"] == subprocess.STDOUT
+        assert opts["creationflags"] == subprocess.CREATE_NO_WINDOW
+        Path(opts["env"]["SPIRECOOP_STARTUP_MARKER"]).touch()
+        return Mock(poll=Mock(return_value=None))
+
+    monkeypatch.setattr(subprocess, "Popen", start)
+    assert launcher._start_background(["--background", "--install-mod", "--auto-wake"]) == 0
+    # A failed child must leave the batch error path active.
+    failed = Mock(returncode=2, poll=Mock(return_value=2))
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: failed)
+    assert launcher._start_background(["--background"]) == 2
+
+
+def test_waiting_for_game_releases_installer(tmp_path, monkeypatch):
+    marker = tmp_path / "ready"
+    monkeypatch.setenv("SPIRECOOP_STARTUP_MARKER", str(marker))
+    monkeypatch.setattr(launcher.time, "sleep", lambda _: None)
+    checks = iter([(False, "missing"), (True, "ok")])
+    monkeypatch.setattr(launcher, "check_vocab_aligned_with_seed", lambda *a: next(checks))
+    assert launcher.wait_for_aligned_vocab(
+        tmp_path, None, wait_when_missing=True, on_waiting=launcher._signal_startup
+    ) == (True, "ok")
+    assert marker.exists()
+    launcher._signal_startup()  # Listening after the installer has already exited.
 
 
 def test_cache(tmp_path):

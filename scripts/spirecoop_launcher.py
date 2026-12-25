@@ -325,6 +325,7 @@ def wait_for_aligned_vocab(
     timeout_s: float = 10.0,
     *,
     wait_when_missing: bool = False,
+    on_waiting: Callable[[], None] | None = None,
 ) -> tuple[bool, str]:
     """Wait briefly when an already-running (or freshly started) game exports aligned `vocab.json`."""
     ok, reason = check_vocab_aligned_with_seed(vocab_dir, seed_path)
@@ -332,6 +333,8 @@ def wait_for_aligned_vocab(
         return ok, reason
     if reason == "missing" and not wait_when_missing:
         return False, "missing"
+    if on_waiting is not None:
+        on_waiting()
     if reason == "missing":
         print(
             f"[SpireCoop] vocab_seed.json 已就绪，正在等待《杀戮尖塔2》启动到主菜单自动导出词表（无需关闭本窗口）...\n"
@@ -450,6 +453,49 @@ def _load_local_manifest(path: Path) -> dict[str, Any]:
     return {}
 
 
+def _signal_startup() -> None:
+    """Release the installer once we are waiting for the game or accepting clients."""
+    marker = os.environ.pop("SPIRECOOP_STARTUP_MARKER", "")
+    if marker:
+        try:
+            Path(marker).touch(exist_ok=False)
+        except OSError:
+            pass  # The installer may already have closed.
+
+
+def _start_background(argv: list[str]) -> int:
+    root = app_data_root()
+    root.mkdir(parents=True, exist_ok=True)
+    log = root / "launcher.log"
+    args = [arg for arg in argv if arg != "--background"]
+    if "--auto-wake" not in args:
+        args.append("--auto-wake")  # Single instance and five-minute idle exit.
+    with tempfile.TemporaryDirectory(dir=root) as startup:
+        marker = Path(startup) / "ready"
+        # Never inherit the extracted ZIP's working directory, console or streams.
+        with log.open("wb") as output:
+            child = subprocess.Popen(
+                [sys.executable, "-u", str(Path(__file__).resolve()), *args],
+                cwd=root,
+                env={**os.environ, "SPIRECOOP_STARTUP_MARKER": str(marker)},
+                creationflags=subprocess.CREATE_NO_WINDOW,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+        deadline = time.monotonic() + 120
+        while child.poll() is None:
+            if marker.exists():
+                return 0
+            if time.monotonic() >= deadline:
+                print(f"[SpireCoop] Startup still pending. Check {log}", flush=True)
+                return 1
+            time.sleep(0.1)
+        if child.returncode:
+            print(f"[SpireCoop] AI startup failed. Check {log}", flush=True)
+        return child.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -466,6 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-update", action="store_true", help="Skip automatic app/mod update check")
     parser.add_argument("--install-mod", action="store_true", help="Auto-install Mod into game folder if not on Workshop")
     parser.add_argument("--auto-wake", action="store_true", help="Launched via spirecoop://start (single-instance + idle VRAM release)")
+    parser.add_argument("--background", action="store_true", help="Run the installed Windows AI server without a console")
     parser.add_argument("--idle-exit-s", type=float, default=None, help="Idle seconds before exiting when no game is connected")
     parser.add_argument("--updated", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--vocab-dir", type=Path, default=default_vocab_dir())
@@ -485,9 +532,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(raw_argv)
 
-    if args.auto_wake and _is_port_listening(args.port):
+    if (args.auto_wake or args.background) and _is_port_listening(args.port):
         print(f"[SpireCoop] Local AI server already listening on 127.0.0.1:{args.port}.", flush=True)
         return 0
+    if args.background:
+        if sys.platform != "win32":
+            parser.error("--background is only supported on Windows")
+        return _start_background(raw_argv)
 
     local_manifest = _load_local_manifest(args.manifest)
     manifest: dict[str, Any] = dict(local_manifest)
@@ -590,6 +641,7 @@ def main(argv: list[str] | None = None) -> int:
         seed_path,
         timeout_s=args.wait_vocab_s,
         wait_when_missing=args.wait_vocab_s > 0,
+        on_waiting=_signal_startup,
     )
     if not vocab_ok:
         if vocab_reason == "missing":
@@ -625,7 +677,7 @@ def main(argv: list[str] | None = None) -> int:
     idle_s = args.idle_exit_s if args.idle_exit_s is not None else (300.0 if args.auto_wake else 0.0)
     if idle_s > 0.0:
         serve_argv.extend(["--idle-exit-s", str(idle_s)])
-    return serve(serve_argv)
+    return serve(serve_argv, on_listening=_signal_startup)
 
 
 if __name__ == "__main__":
