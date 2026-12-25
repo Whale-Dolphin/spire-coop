@@ -372,20 +372,20 @@ def encode_frontend_packed(
     if student.forecast_in is not None and wide_fc is not None:
         if meta.fc_ent_idx is not None:
             if meta.fc_ent_idx.numel() > 0:
-                x = x.index_add(0, meta.fc_ent_idx, student.forecast_in(wide_fc[meta.fc_ent_idx].to(x.dtype)))
+                x = x.index_add(0, meta.fc_ent_idx, student.forecast_in(wide_fc[meta.fc_ent_idx].to(x.dtype)).to(x.dtype))
         else:
             x = torch.where((types == int(Ent.FORECAST)).unsqueeze(-1), x + student.forecast_in(wide_fc.to(x.dtype)), x)
     if student.calc_in is not None and wide_cc is not None:
         if meta.calc_ent_idx is not None:
             if meta.calc_ent_idx.numel() > 0:
-                x = x.index_add(0, meta.calc_ent_idx, student.calc_in(wide_cc[meta.calc_ent_idx].to(x.dtype)))
+                x = x.index_add(0, meta.calc_ent_idx, student.calc_in(wide_cc[meta.calc_ent_idx].to(x.dtype)).to(x.dtype))
         else:
             is_calc = (types >= int(Ent.TURN)) & (types <= int(Ent.ROUTE))
             x = torch.where(is_calc.unsqueeze(-1), x + student.calc_in(wide_cc.to(x.dtype)), x)
     if student.ahead_in is not None and wide_ah is not None:
         if meta.ahead_ent_idx is not None:
             if meta.ahead_ent_idx.numel() > 0:
-                x = x.index_add(0, meta.ahead_ent_idx, student.ahead_in(wide_ah[meta.ahead_ent_idx].to(x.dtype)))
+                x = x.index_add(0, meta.ahead_ent_idx, student.ahead_in(wide_ah[meta.ahead_ent_idx].to(x.dtype)).to(x.dtype))
         else:
             x = torch.where((types == int(Ent.AHEAD)).unsqueeze(-1), x + student.ahead_in(wide_ah.to(x.dtype)), x)
 
@@ -439,10 +439,10 @@ def encode_frontend_packed(
             l_act = student.link_rel(_take(H, rel_idx, rel_idx < N))
             off_r = 0
             if nt_r1 > 0:
-                tok = tok.index_add(0, tr1_idx, l_act[off_r : off_r + nt_r1])
+                tok = tok.index_add(0, tr1_idx, l_act[off_r : off_r + nt_r1].to(tok.dtype))
                 off_r += nt_r1
             if nk_r1 > 0:
-                kid = kid.index_add(0, kr1_idx, l_act[off_r : off_r + nk_r1])
+                kid = kid.index_add(0, kr1_idx, l_act[off_r : off_r + nk_r1].to(kid.dtype))
                 off_r += nk_r1
             edge = (
                 student.type_emb(edges[:n_edges_real, 2] + int(Ent.EDGE_OUT)) + l_act[off_r : off_r + n_edges_real]

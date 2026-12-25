@@ -62,6 +62,8 @@ def test_refill_preserves_slot_and_policy_replies(monkeypatch, tmp_path, threads
     rows = list(map(json.loads, (out / "games_s4.jsonl").read_text().splitlines()))
     assert [r["idx"] for r in rows] == [0, 1, 2, 3]
     assert rows[0]["slot"] == rows[2]["slot"] == rows[3]["slot"]
+    with pytest.raises(ValueError, match="checkpoint"):
+        ev.main([*args, str(tmp_path / "mixed"), "--resume-from", str(out), "--bf16"])
     lane = out / "lane-0.jsonl"
     lane.write_text(json.dumps(rows[1]) + "\n" + '{"idx":')
     batches.clear()

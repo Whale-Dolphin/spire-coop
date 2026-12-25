@@ -88,3 +88,6 @@ is one thread. Threads share the inference process and keep the original
 slot order when forming a batch. Benchmark this separately from process
 count. Limit the product of processes and batch size to the number of
 simulators your machine can run without excessive scheduler wait.
+
+Use `--bf16` on supported devices to opt into bfloat16 autocast. Keep precision
+fixed across checkpoints. Recovery refuses to mix FP32 and BF16 results.

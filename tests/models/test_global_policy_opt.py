@@ -279,3 +279,20 @@ def test_inference_mode_construction_and_load_no_version_error(vocab, catalog, t
         lp = pol.rank(frames)
         assert lp.shape[0] == len(frames)
         assert np.isfinite(lp[0, : len(frames[0].legal)][frames[0].legal]).all()
+
+
+@torch.inference_mode()
+def test_packed_bf16_sparse_updates():
+    vocab = Vocab(make_synthetic_vocab())
+    tok, net = _build_tiny_student(vocab, with_team_features=True)
+    net.eval()
+    combat, ooc = _collect_4seat_frames(vocab, tok)
+    frames = combat + ooc
+    batch, meta = collate_global_batch(
+        tok, frames, use_packed=True, g_in_combat_slot=net._g_in_combat, promote_powers=True
+    )
+    logits, logp, _ = forward_student_packed(
+        net, batch, meta=meta, bf16=True, apply_cycle_ban=False, varlen_mode="pad", split_heads_by_combat=True
+    )
+    assert torch.isfinite(logp[batch["act_mask"]]).all()
+    assert torch.equal(logp.argmax(-1), logits.argmax(-1))

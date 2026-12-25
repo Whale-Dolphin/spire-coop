@@ -282,6 +282,7 @@ def main(argv=None):
     parser.add_argument("--seed-file", type=Path)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--packed", action="store_true")
+    parser.add_argument("--bf16", action="store_true", help="use bfloat16 autocast for inference")
     parser.add_argument("--processes", type=int, default=1, help="independent policy processes per device")
     parser.add_argument(
         "--host-threads", type=int, default=1, help="concurrent host steps per process with --refill"
@@ -308,6 +309,8 @@ def main(argv=None):
     digest.update(
         json.dumps([args.seats, args.packed, args.device, args.host_cmd, seeds], sort_keys=True).encode()
     )
+    if args.bf16:
+        digest.update(b"bf16")
     fingerprint = digest.hexdigest()
     prior = _resume(args.resume_from, seeds, fingerprint) if args.resume_from else {}
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -346,7 +349,7 @@ def main(argv=None):
 def _run_lane(args, lane, seeds):
     if args.processes > 1:
         torch.set_num_threads(1)
-    policy = GlobalPolicy(args.device, args.ckpt, use_packed=args.packed)
+    policy = GlobalPolicy(args.device, args.ckpt, bf16=args.bf16, use_packed=args.packed)
     vocab = policy.vocab
     vdir = default_vocab_path().parent
     catalog = Catalog.load(vdir / "catalog.json", vocab)
