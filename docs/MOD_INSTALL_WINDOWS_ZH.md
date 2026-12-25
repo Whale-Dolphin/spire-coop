@@ -29,7 +29,7 @@
 
 1. 完整解压 ZIP。Windows x64 双击 **`Install-SpireCoop.bat`**，Apple Silicon Mac 双击 **`Install-SpireCoop.command`**。不要直接在压缩包内运行。
 2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户也可以从主菜单下载小包，安装时保持游戏开启。
-3. 进入主菜单，等待导出词表和 AI 就绪。以后添加 AI 队友或开启 AI 代打时会自动唤醒服务。Windows 支持 DirectML，设备不可用时可使用 CPU。
+3. 进入主菜单，等待导出词表和 AI 就绪。GitHub 完整版可自动唤醒服务。工坊版需要房主双击桌面的 SpireCoop Launcher 或 Start-SpireCoop.command，游戏会自动连接。Windows 支持 DirectML，设备不可用时可使用 CPU。
 
 旧版启动器用户请手动安装一次对应的新版包。启动器从仓库的 `configs/release.json` 读取更新信息。同一份 Step 112 权重按 SHA-256 缓存，可直接复用。
 

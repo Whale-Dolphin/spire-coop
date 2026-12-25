@@ -12,6 +12,7 @@
   -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
+    <DefineConstants Condition="'$(SpireCoopWorkshop)' == 'true'">$(DefineConstants);SPIRE_WORKSHOP</DefineConstants>
     <ImplicitUsings>true</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

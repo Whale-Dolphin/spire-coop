@@ -255,12 +255,22 @@ internal static class SimMpM1Runtime
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
     public const string ReleasesLatestUrl = "https://github.com/Whale-Dolphin/spire-coop/releases/latest";
     public const string WorkshopInstallerUrl = ReleasesLatestUrl + "/download/SpireCoop-Workshop.zip";
+#if SPIRE_WORKSHOP
+    // Workshop rule 2: the player starts the companion separately. Only reconnect over loopback.
+    public static string StartHint => Godot.OS.GetName() == "macOS"
+        ? L10n.T("Double-click Start-SpireCoop.command on your desktop.")
+        : L10n.T("Double-click SpireCoop Launcher on your desktop.");
+
+    public static void OpenLauncherDownloadPage() =>
+        MegaCrit.Sts2.Core.Modding.ModHelper.OpenLink(WorkshopInstallerUrl);
+
+    public static bool TryAutoWakeLauncher(string reason, bool force = false) => false;
+#else
     public const string AutoWakeUri = "spirecoop://start";
     public const string WinInstallCommand =
         "irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex";
     public const string MacInstallCommand =
         "curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash";
-
     /// <summary>Open the GitHub Releases download page directly in the player's browser
     /// via Godot's native OS.ShellOpen (zero Process.Start, zero PowerShell required).</summary>
     public static void OpenLauncherDownloadPage()
@@ -312,6 +322,8 @@ internal static class SimMpM1Runtime
         }
     }
 
+#endif
+
     /// <summary>Gentle reconnect probe used while sitting on the Main Menu so installing
     /// or launching the AI engine turns the main-menu status badge green automatically.</summary>
     public static void PollMainMenuConnection()
@@ -334,6 +346,7 @@ internal static class SimMpM1Runtime
         }
     }
 
+#if !SPIRE_WORKSHOP
     public static string LauncherSetupCommand()
     {
         string os = Godot.OS.GetName();
@@ -347,7 +360,7 @@ internal static class SimMpM1Runtime
         }
         return ReleasesUrl;
     }
-
+#endif
     public static string DescribeUnavailableReason()
     {
         if (!Enabled)
@@ -378,7 +391,11 @@ internal static class SimMpM1Runtime
             }
             if (IsLauncherInstalled)
             {
+#if SPIRE_WORKSHOP
+                return StartHint;
+#else
                 return L10n.T("SpireCoop AI engine is installed but currently asleep. Click \"Start AI Engine\" on the top-right bar to wake it automatically.");
+#endif
             }
             // The mod never starts external processes (Workshop rules): guide the host cleanly.
             return L10n.F(

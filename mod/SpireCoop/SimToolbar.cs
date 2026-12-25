@@ -406,7 +406,11 @@ internal sealed class SimToolbar
 
 #if SPIRE_MP_M1
         _setupLauncher = SimUiKit.MakeButton(L10n.T("Download AI Installer"),
+#if SPIRE_WORKSHOP
+            L10n.T("Only the host needs the desktop AI launcher."),
+#else
             L10n.T("Local AI engine is not running (host only). Click to start it or download the double-click installer script."),
+#endif
             OnSetupLauncherPressed, SetHint);
         SimUiKit.SetLit(_setupLauncher, SpireCoopTheme.Gold);
         _setupLauncher.Visible = false;
@@ -562,7 +566,9 @@ internal sealed class SimToolbar
                 new(L10n.T("Settings"), L10n.T("Mod settings -- works mid-run (the main-menu page is run-locked)"), SimSettingsPanel.Instance.Toggle),
 #if SPIRE_MP_M1
                 new(L10n.T("Download AI Installer"), L10n.T("Open the SpireCoop download page to get the double-click installer script"), OpenLauncherDownload),
+#if !SPIRE_WORKSHOP
                 new(L10n.T("Copy AI Launcher setup"), L10n.T("Copy the one-line Windows/macOS installer command (or Releases URL) for the local AI Launcher"), CopyLauncherSetupCommand),
+#endif
 #endif
                 new(L10n.T("Report a bug  (Ctrl+Shift+B)"), L10n.T("Send this position and the logs to the developers, with a note on what went wrong"), SimActions.ReportBug),
             ], SetHint);
@@ -689,12 +695,17 @@ internal sealed class SimToolbar
     {
         if (SimMpM1Runtime.IsLauncherInstalled)
         {
+#if SPIRE_WORKSHOP
+            SimMpM1Runtime.PollMainMenuConnection();
+            SetNote(SimMpM1Runtime.StartHint);
+#else
             if (SimMpM1Runtime.TryAutoWakeLauncher("toolbar_start_button", force: true))
             {
                 string msg = L10n.T("Initializing local SpireCoop AI engine…");
                 SetNote(msg);
                 SimActionLog.Note(msg);
             }
+#endif
             return;
         }
         OpenLauncherDownload();
@@ -708,6 +719,7 @@ internal sealed class SimToolbar
         SimActionLog.Note(msg);
     }
 
+#if !SPIRE_WORKSHOP
     private void CopyLauncherSetupCommand()
     {
         try
@@ -729,6 +741,7 @@ internal sealed class SimToolbar
             Logger.Log($"[SimToolbar] Clipboard copy failed: {ex.Message}");
         }
     }
+#endif
 #endif
 
     private void SyncStaticLabelsForLanguage()
@@ -1030,7 +1043,11 @@ internal sealed class SimToolbar
                 }
                 else if (SimMpM1Runtime.IsLauncherInstalled)
                 {
+#if SPIRE_WORKSHOP
+                    SetText(_setupLauncher!, L10n.T("Reconnect AI"));
+#else
                     SetText(_setupLauncher!, L10n.T("▶ Start AI Engine"));
+#endif
                     SetDisabled(_setupLauncher, false);
                     Lit(_setupLauncher!, SpireCoopTheme.Cyan);
                 }

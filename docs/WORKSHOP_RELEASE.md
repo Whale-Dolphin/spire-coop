@@ -2,6 +2,10 @@
 
 Players install BaseLib and SpireCoop through Steam Workshop. Hosts independently run the Python launcher from GitHub Releases. The mod must never spawn a process. Friends receiving advice need only the mods. Generate the vocabulary and catalog locally as described in the [model card](MODEL_CARD.md).
 
+## Workshop build
+
+Build with `dotnet build mod/SpireCoop/SpireCoop.csproj -c Release -p:SpireCoopWorkshop=true -p:SpireCoopSkipDeploy=true` using the normal game and SpireHost references. Stage only this build of SpireCoop.dll for Steam. The Workshop build uses ModHelper.OpenLink for HTTPS and never launches the desktop companion. Keep its item ID and upload receipt with the private workspace for updates.
+
 ## Build GitHub assets locally
 
 Use a fresh directory outside this checkout and the same Python environment as training. The script runs Workshop checks before archiving. It never uploads. Inspect the DLL and source, verify the release tag and repository URL in manifest.json, then check SHA256SUMS. The launcher ZIP contains Python sources and requires Python 3.11+, SpireNet and the project dependencies. Only the mod ZIP belongs in the game. Omitting the checkpoint produces a local-weights-only launcher.

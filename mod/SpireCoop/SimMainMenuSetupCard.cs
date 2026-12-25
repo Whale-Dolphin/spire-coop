@@ -249,13 +249,18 @@ internal sealed class SimMainMenuSetupCard
             var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             row.AddThemeConstantOverride("separation", 8);
             row.AddChild(SimUiKit.SmallLabel(waking ? "◐" : "●", accent, 14));
+#if SPIRE_WORKSHOP
+            string txt = SimMpM1Runtime.StartHint;
+#else
             string txt = waking
                 ? L10n.T("SpireCoop AI initializing…")
                 : L10n.T("SpireCoop AI installed · auto-starts in lobby");
+#endif
             Label lbl = SimUiKit.SmallLabel(txt, SpireCoopTheme.TextPrimary, 14);
             lbl.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(lbl);
 
+#if !SPIRE_WORKSHOP
             if (!waking)
             {
                 Button warmBtn = SimUiKit.MakeButton(L10n.T("Start now"), "", () =>
@@ -270,6 +275,7 @@ internal sealed class SimMainMenuSetupCard
                 SpireCoopTheme.StylePrimaryButton(warmBtn, SpireCoopTheme.Cyan);
                 row.AddChild(warmBtn);
             }
+#endif
             _body.AddChild(row);
             return;
         }
