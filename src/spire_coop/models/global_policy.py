@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import time
 from dataclasses import dataclass
@@ -54,6 +55,7 @@ _INFER_BATCH_KEYS = (
     "act_mask",
     "kid_mask",
     "var_mask",
+    "no_boss_features",
 )
 
 
@@ -248,6 +250,11 @@ class GlobalPolicy:
 
         if state is not None:
             sd = state["state_dict"]
+            if "boss_features.weight" in sd:
+                from spire_coop.models.boss_features import attach_boss_features
+
+                raw_catalog = json.loads(default_vocab_path().with_name("catalog.json").read_text())
+                attach_boss_features(self.net, self.tok, raw_catalog)
             if self.team_features and not ckpt_team_features:
                 # Upgrading a legacy checkpoint (no team_features.*) to team_features=True:
                 # require strict match on every base key while keeping team_features.* zero-initialized.
@@ -376,7 +383,7 @@ class GlobalPolicy:
         pin_memory: bool = False,
     ) -> tuple[dict[str, Any], PackedMeta | None]:
         packed = self.use_packed if use_packed is None else bool(use_packed)
-        return collate_global_batch(
+        batch, meta = collate_global_batch(
             self.tok,
             frames,
             use_packed=packed,
@@ -384,6 +391,12 @@ class GlobalPolicy:
             promote_powers=self.promote_powers,
             pin_memory=pin_memory,
         )
+
+        if hasattr(self.net, "boss_features") and not torch.is_grad_enabled():
+            from spire_coop.models.boss_features import has_mechanic
+
+            batch["no_boss_features"] = not has_mechanic(batch, self.net.boss_features)
+        return batch, meta
 
     def _transfer_for_inference(
         self,

@@ -296,3 +296,29 @@ def test_packed_bf16_sparse_updates():
     )
     assert torch.isfinite(logp[batch["act_mask"]]).all()
     assert torch.equal(logp.argmax(-1), logits.argmax(-1))
+
+
+def test_optional_boss_checkpoint(vocab, catalog, tok, tmp_path):
+    cfg = StudentConfig(dim=64, n_layers=2, n_heads=4, ffn=128, head_hidden=64,
+                        value_layers=1, d_id=64, d_static=32)
+    net = SpireToE2EStudent(tok.layout, catalog, cfg)
+    attach_team_features(net, tok.layout)
+    state = net.state_dict()
+    ckpt = tmp_path / "boss.pt"
+    weight = torch.randn(25, cfg.dim, generator=torch.Generator().manual_seed(25))
+    state["boss_features.weight"] = weight
+    payload = {"format": "team_global_b2/1", "state_dict": state,
+               "vocab_hash": int(vocab.hash), "student_config": cfg.to_dict(), "team_features": True}
+    torch.save(payload, ckpt)
+    policy = GlobalPolicy("cpu", ckpt, use_packed=True)
+    assert torch.equal(policy.net.boss_features.weight, weight)
+    combat, ooc = _collect_4seat_frames(vocab, policy.tok, n_combat=3, n_ooc=2)
+    frames = combat + ooc
+    packed = policy.rank(frames)
+    policy.use_packed = False
+    dense = policy.rank(frames)
+    np.testing.assert_allclose(packed, dense, atol=1e-5, rtol=1e-5)
+    state["boss_features.weight"] = weight[:-1]
+    torch.save(payload, ckpt)
+    with np.testing.assert_raises_regex(RuntimeError, "size mismatch"):
+        GlobalPolicy("cpu", ckpt, use_packed=True)
