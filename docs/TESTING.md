@@ -101,7 +101,7 @@ halve the batch size when switching from refill to pipeline mode.
 ## Multiplayer PPO throughput
 
 Run `pytest -q tests/multiplayer/test_ppo_pipeline.py` with the real SpireHost
-fixtures enabled to exercise two consecutive rollouts across four simulators.
+fixtures enabled to exercise two consecutive rollouts with four and six simulators.
 Check the real-host test ran before interpreting a green result.
 
 For a single 96 GB G4, the following candidate flags can be appended to a
@@ -123,3 +123,9 @@ only counts exposed waits in the double-buffered loop.
 On CUDA, `phase_gpu` reports device-wide rollout and learner samples. Weight
 mean watts and utilization by sample count across both phases. Zero samples
 means no measurement. Monitoring is disabled by default.
+
+To test startup independently, add `--pair-host-starts` with subprocess
+workers. This launches two hosts before resetting them in the original slot
+order. Keep the worker count and environments per worker fixed. Compare the
+time from process launch to the first update and retained rows per second
+across a full checkpoint interval, including startup and saves.

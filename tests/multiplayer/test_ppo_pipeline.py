@@ -53,8 +53,19 @@ def test_critic_prefetch_preserves_order_and_mode(monkeypatch):
     assert critic.training
 
 
+def test_pair_start_cli(tmp_path):
+    ckpt = tmp_path / "init.pt"
+    ckpt.touch()
+    args = ["--dry-run", "--init-ckpt", str(ckpt), "--out-dir", str(tmp_path)]
+    assert not ppo.run_cli(args)["pair_host_starts"]
+    assert ppo.run_cli([*args, "--pair-host-starts"])["pair_host_starts"]
+    with pytest.raises(SystemExit):
+        ppo.run_cli([*args, "--pair-host-starts", "--workers", "0"])
+
+
 @pytest.mark.real_host
-def test_real_two_group_rollouts(spire_host_cmd, vocab, catalog, tok, tmp_path):
+@pytest.mark.parametrize(("paired", "slots"), [(False, 2), (True, 3)])
+def test_real_two_group_rollouts(spire_host_cmd, vocab, catalog, tok, tmp_path, paired, slots):
     cfg = StudentConfig(
         dim=64, n_layers=2, n_heads=4, ffn=128, head_hidden=64, value_layers=1, d_id=64, d_static=32
     )
@@ -86,7 +97,8 @@ def test_real_two_group_rollouts(spire_host_cmd, vocab, catalog, tok, tmp_path):
     config = GlobalPPOPoolConfig(
         host_cmd=spire_host_cmd,
         n_workers=2,
-        envs_per_worker=2,
+        envs_per_worker=slots,
+        pair_host_starts=paired,
         segment_len=4,
         seat_choices=(4,),
         seat_probs=(1.0,),
@@ -97,11 +109,12 @@ def test_real_two_group_rollouts(spire_host_cmd, vocab, catalog, tok, tmp_path):
     next_step = defaultdict(int)
     with GlobalPPOEnvPool(config, actor.tok) as pool:
         for update in (1, 2):
-            items, info = pool.collect_rollout(actor, values, target_steps=16, gen_update=update)
-            assert len(items) >= 16
+            target = 2 * slots * config.segment_len
+            items, info = pool.collect_rollout(actor, values, target_steps=target, gen_update=update)
+            assert len(items) >= target
             assert info["group_wait_s"] >= 0
             assert all(x.frame.legal[x.action] and np.isfinite(x.advantage) for x in items)
-            assert {(x.ep_key[0], x.ep_key[1]) for x in items} == {(0, 0), (0, 1), (1, 0), (1, 1)}
+            assert {x.ep_key[:2] for x in items} == {(w, s) for w in range(2) for s in range(slots)}
             for x in items:
                 assert x.step_in_ep == next_step[x.ep_key]
                 next_step[x.ep_key] += 1

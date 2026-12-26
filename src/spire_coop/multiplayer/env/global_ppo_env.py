@@ -282,6 +282,7 @@ class GlobalPPOPoolConfig:
     hard_case_pool_size: int = 512
     hard_case_max_replays: int = 3
     hard_case_max_age_updates: int = 3000
+    pair_host_starts: bool = False
 
 
 @dataclass
@@ -881,6 +882,7 @@ def _worker_main(
 
     slots: list[_GlobalEnvSlot] = []
     init_stats = _fresh_stats()
+    width = 2 if cfg.pair_host_starts else 1
     try:
         for i in range(int(cfg.envs_per_worker)):
             sl = _GlobalEnvSlot(
@@ -899,8 +901,11 @@ def _worker_main(
                 loss_pool=loss_pool,
                 rng=rng,
             )
-            sl.reset_episode(init_stats)
             slots.append(sl)
+            # Host startup can overlap. Resets share the worker RNG and must stay in slot order.
+            if len(slots) % width == 0 or len(slots) == cfg.envs_per_worker:
+                for ready_slot in slots[i - i % width :]:
+                    ready_slot.reset_episode(init_stats)
         conn.send(("READY", init_stats, _pack_requests(slots)))
 
         while True:

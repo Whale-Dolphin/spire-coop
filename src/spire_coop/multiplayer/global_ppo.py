@@ -1232,6 +1232,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     # Rollout & env pool
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--envs-per-worker", type=int, default=4)
+    ap.add_argument("--pair-host-starts", action="store_true", help="Start two hosts per worker before reset")
     ap.add_argument(
         "--rollout-groups", type=int, default=2, help="1=lockstep, 2=double-buffered CPU/GPU rollout pipeline"
     )
@@ -1408,12 +1409,15 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
         ap.error("--seat-choices and --seat-probs must have matching non-empty lengths")
     if a.critic_eval_batch <= 0:
         ap.error("--critic-eval-batch must be positive")
+    if a.pair_host_starts and (a.in_process or a.workers <= 0):
+        ap.error("--pair-host-starts requires subprocess workers")
     if not a.init_ckpt.is_file():
         raise FileNotFoundError(f"init checkpoint not found: {a.init_ckpt}")
 
     if a.dry_run:
         plan = {
             "dry_run": True,
+            "pair_host_starts": a.pair_host_starts,
             "init_ckpt": str(a.init_ckpt),
             "out_dir": str(a.out_dir),
             "device": a.device,
@@ -1540,6 +1544,7 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
         host_cmd=a.host_cmd,
         n_workers=0 if a.in_process else a.workers,
         envs_per_worker=a.envs_per_worker,
+        pair_host_starts=a.pair_host_starts,
         seat_choices=seat_choices,
         seat_probs=seat_probs,
         ascension=a.ascension,
