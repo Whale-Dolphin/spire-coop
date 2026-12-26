@@ -278,7 +278,7 @@ def sample_actions_logp_and_maxp(
         return acts, old_logp, max_p
 
     if torch.is_tensor(temp):
-        t_row = temp.to(device=z.device, dtype=torch.float32).clamp_min(1e-6).unsqueeze(-1)
+        t_row = temp.to(device=z.device, dtype=torch.float32, non_blocking=True).clamp_min(1e-6).unsqueeze(-1)
         z_t = z / t_row
     else:
         z_t = z / float(temp)
@@ -290,8 +290,10 @@ def sample_actions_logp_and_maxp(
     )
 
     if torch.is_tensor(eps):
-        eps_t = eps.to(device=z.device, dtype=torch.float32).clamp(0.0, 1.0 - 1e-7).view(B)
-        has_eps = bool((eps_t > 0.0).any().item())
+        # Global rollout supplies CPU exploration settings. Test them before the transfer.
+        eps_f = eps.float()
+        has_eps = bool((eps_f > 0.0).any().item())
+        eps_t = eps_f.to(device=z.device, non_blocking=True).clamp(0.0, 1.0 - 1e-7).view(B)
     else:
         eps_v = max(0.0, min(1.0 - 1e-7, float(eps)))
         eps_t = torch.full((B,), eps_v, device=z.device, dtype=torch.float32)

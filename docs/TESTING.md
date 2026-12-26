@@ -97,3 +97,29 @@ With `--pipeline`, each process alternates between two groups of up to
 policy inference the host thread pool advances the other. Budget for up to
 `2 * processes * batch_size` simulators. To compare at fixed host count,
 halve the batch size when switching from refill to pipeline mode.
+
+## Multiplayer PPO throughput
+
+Run `pytest -q tests/multiplayer/test_ppo_pipeline.py` with the real SpireHost
+fixtures enabled to exercise two consecutive rollouts across four simulators.
+Check the real-host test ran before interpreting a green result.
+
+For a single 96 GB G4, the following candidate flags can be appended to a
+multiplayer global PPO training command after the controlled experiment ends.
+
+```text
+--workers 16 --envs-per-worker 16 --rollout-groups 2 --prefetch 3
+--minibatch-size 4096 --microbatch-size 256 --critic-eval-batch 384
+--gpu-monitor-interval-s 1
+```
+
+Compare matched PPO updates after warmup at fixed rollout steps, optimizer
+minibatch, precision and sampling settings. Changing the host count can change
+the trajectories. Check retained rows per second (`kept_rows_per_s`), drift
+and evaluation quality together. This rate excludes between-update saves.
+Track `actor_collate_s` and `group_wait_s` to locate CPU stalls. The latter
+only counts exposed waits in the double-buffered loop.
+
+On CUDA, `phase_gpu` reports device-wide rollout and learner samples. Weight
+mean watts and utilization by sample count across both phases. Zero samples
+means no measurement. Monitoring is disabled by default.

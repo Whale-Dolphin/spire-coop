@@ -55,6 +55,7 @@ from spire_coop.multiplayer.global_sft import (
     restore_rng_state,
 )
 from spire_coop.multiplayer.rl.ppo import compute_mp_critic_losses
+from spire_coop.runtime.gpu_telemetry import GpuTelemetry
 from spire_coop.solo.rl.ppo_math import compute_explained_variance
 
 PPO_RESUME_FORMAT = "team_global_b2_ppo_resume/1"
@@ -168,6 +169,9 @@ def make_critic_eval_fn(
 ):
     """Return batched `(frames, n_seats, acting_seats) -> float32[N]` value predictor for rollout GAE."""
 
+    if eval_batch_size <= 0:
+        raise ValueError("critic eval batch must be positive")
+
     @torch.inference_mode()
     def _eval(
         frames: Sequence[GlobalFrame],
@@ -180,24 +184,40 @@ def make_critic_eval_fn(
         critic.eval()
         use_cuda = device.type == "cuda"
         chunks: list[Tensor] = []
+
+        def prepare(lo: int):
+            return collate_global_batch(
+                tok,
+                frames[lo : lo + eval_batch_size],
+                use_packed=use_packed,
+                g_in_combat_slot=g_in_combat_slot,
+                promote_powers=promote_powers,
+                pin_memory=use_cuda,
+            )
+
         try:
-            for lo in range(0, len(frames), int(eval_batch_size)):
-                hi = min(len(frames), lo + int(eval_batch_size))
-                b_cpu, m_cpu = collate_global_batch(
-                    tok,
-                    frames[lo:hi],
-                    use_packed=use_packed,
-                    g_in_combat_slot=g_in_combat_slot,
-                    promote_powers=promote_powers,
-                    pin_memory=use_cuda,
-                )
-                b_dev, m_dev = move_batch_to_device(b_cpu, m_cpu, device, non_blocking=use_cuda)
-                ns_t = torch.tensor(n_seats[lo:hi], dtype=torch.long, device=device)
-                as_t = torch.tensor(acting_seats[lo:hi], dtype=torch.long, device=device)
-                cout = forward_global_critic(
-                    critic, b_dev, m_dev, ns_t, as_t, use_packed=use_packed, bf16=bf16, sync_free=True
-                )
-                chunks.append(cout.value.detach().float())
+            seats = torch.tensor((n_seats, acting_seats), dtype=torch.long, pin_memory=use_cuda)
+            seats = seats.to(device, non_blocking=use_cuda)
+            # Keep one batch in flight and preserve value order for GAE.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(prepare, 0)
+                for lo in range(0, len(frames), eval_batch_size):
+                    hi = min(len(frames), lo + eval_batch_size)
+                    b_cpu, m_cpu = pending.result()
+                    if hi < len(frames):
+                        pending = pool.submit(prepare, hi)
+                    batch, meta = move_batch_to_device(b_cpu, m_cpu, device, non_blocking=use_cuda)
+                    cout = forward_global_critic(
+                        critic,
+                        batch,
+                        meta,
+                        seats[0, lo:hi],
+                        seats[1, lo:hi],
+                        use_packed=use_packed,
+                        bf16=bf16,
+                        sync_free=True,
+                    )
+                    chunks.append(cout.value.detach().float())
         finally:
             if was_train:
                 critic.train()
@@ -1304,6 +1324,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--ppo-epochs", type=int, default=1)
     ap.add_argument("--minibatch-size", type=int, default=2048)
     ap.add_argument("--microbatch-size", type=int, default=384)
+    ap.add_argument("--critic-eval-batch", type=int, default=512)
+    ap.add_argument("--gpu-monitor-interval-s", type=float, default=0, help="NVIDIA polling interval, 0 disables")
     ap.add_argument("--actor-lr", type=float, default=3e-6)
     ap.add_argument("--feature-lr", type=float, default=9e-6)
     ap.add_argument("--critic-lr", type=float, default=1.5e-4)
@@ -1384,6 +1406,8 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
     seat_probs = tuple(float(x) for x in a.seat_probs.split(",") if x.strip())
     if len(seat_choices) != len(seat_probs) or not seat_choices:
         ap.error("--seat-choices and --seat-probs must have matching non-empty lengths")
+    if a.critic_eval_batch <= 0:
+        ap.error("--critic-eval-batch must be positive")
     if not a.init_ckpt.is_file():
         raise FileNotFoundError(f"init checkpoint not found: {a.init_ckpt}")
 
@@ -1541,6 +1565,7 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
         bf16=actor.bf16,
         g_in_combat_slot=actor.g_in_combat_slot,
         promote_powers=actor.promote_powers,
+        eval_batch_size=a.critic_eval_batch,
     )
     rng = np.random.default_rng(a.seed + 777 + start_update)
     log_path = a.out_dir / "train_global_ppo.jsonl"
@@ -1549,7 +1574,10 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
     stopped_for_drift = False
     drift_info: dict[str, Any] | None = None
 
+    interval = a.gpu_monitor_interval_s if actor.device.type == "cuda" else 0
+    device_id = getattr(torch.cuda.get_device_properties(actor.device), "uuid", None) if interval > 0 else None
     with (
+        GpuTelemetry(interval, str(device_id) if device_id else None) as gpu,
         GlobalPPOEnvPool(pool_cfg, actor.tok, in_process=a.in_process) as pool,
         log_path.open("a", encoding="utf-8") as log_f,
     ):
@@ -1711,6 +1739,8 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
 
         # Phase 1: Global PPO Updates (up to target_end)
         for upd in range(start_update + 1, target_end + 1):
+            gpu.drain()  # Exclude warmup and checkpoint writes.
+            update_start = time.perf_counter()
             shaping_scale = compute_shaping_scale(
                 upd - 1, fade_updates=a.shaping_fade_updates, end_scale=a.shaping_end_scale
             )
@@ -1725,6 +1755,7 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
                 gae_lam_macro=a.gae_lam,
                 rollout_groups=a.rollout_groups,
             )
+            rollout_gpu = gpu.drain()
             urows += len(items)
             sub_items, sub_w, conf_stats = subsample_global_confident_items(
                 items, tau=a.confident_tau, keep=a.confident_keep, rng=rng
@@ -1777,6 +1808,10 @@ def run_cli(argv: Sequence[str] | None = None) -> dict[str, Any]:
             r_tel = _summarize_pool_telemetry(rinfo["round_stats"])
             row = {
                 "phase": "ppo",
+                **({"phase_gpu": {"rollout": rollout_gpu, "learner": gpu.drain()}} if interval > 0 else {}),
+                "kept_rows_per_s": round(len(sub_items) / max(time.perf_counter() - update_start, 1e-6), 2),
+                "actor_collate_s": rinfo["actor_collate_s"],
+                "group_wait_s": rinfo["group_wait_s"],
                 "update": upd,
                 "urows": urows,
                 "shaping_scale": round(shaping_scale, 4),

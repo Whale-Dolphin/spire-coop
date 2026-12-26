@@ -19,12 +19,14 @@ import dataclasses
 import multiprocessing as mp
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 import torch
+
 from spire.host import HostConfig, HostProcess
 from spire.proto import Frame
 from spire.rewards import RewardConfig, RoomIds, frame_facts
@@ -44,7 +46,6 @@ from spire.schema import (
 from spire.temperature import COMBAT_KINDS
 from spire.tokenize import Tokenizer, TokenizerConfig
 from spire.vocab import Catalog, Vocab
-
 from spire_coop.config import default_host_cmd, default_vocab_path
 from spire_coop.models.global_policy import (
     GlobalFrame,
@@ -80,6 +81,7 @@ from spire_coop.multiplayer.rl.ppo_pool import (
     is_forbidden_mp_seed,
     sample_actions_logp_and_maxp,
 )
+from spire_coop.runtime.fast_worker_ipc import pipelined_step_hosts
 
 DEFAULT_EXPLORATION_BY_KIND = "1:0.01,5:0.025,6:0.025,7:0.025,8:0.025,9:0.025"
 
@@ -380,6 +382,23 @@ def _merge_stats(dst: dict[str, Any], src: Mapping[str, Any]) -> None:
             dst[k] = dst.get(k, 0) + v
 
 
+class _RolloutHost(HostProcess):
+    """Deliver a previously dispatched STEP through MultiplayerEnv's normal error handling."""
+
+    reply: tuple[int, int, Frame | Exception] | None = None
+
+    def step(self, action_index: int, *, step_id: int | None = None) -> Frame:
+        if self.reply is None:
+            return super().step(action_index, step_id=step_id)
+        action, expected_step, result = self.reply
+        self.reply = None
+        if (action_index, step_id) != (action, expected_step):
+            raise RuntimeError("Pipelined STEP does not match the pending action")
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
 class _GlobalEnvSlot:
     """One persistent SpireHost MultiplayerEnv slot managed by a worker or in-process pool."""
 
@@ -416,7 +435,7 @@ class _GlobalEnvSlot:
 
         host_env = dict(os.environ)
         host_env["DOTNET_PROCESSOR_COUNT"] = "1"
-        self.host = HostProcess(
+        self.host = _RolloutHost(
             HostConfig(
                 command=(str(cfg.host_cmd),),
                 env=host_env,
@@ -893,7 +912,13 @@ def _worker_main(
                 _, actions, logps, maxps, gen_update, ep_mode = msg
                 step_stats = _fresh_stats()
                 segs: list[_PendingGlobalSeg] = []
-                for sl, a, lp, mp_v in zip(slots, actions, logps, maxps):
+                # Global actions are host indices. Preserve slot order for rewards, RNG and resets.
+                if len(slots) > 1:
+                    ids = [int(sl.pending_meta["raw"].step_id) for sl in slots]
+                    replies = pipelined_step_hosts([sl.host for sl in slots], list(enumerate(actions)), ids)
+                    for i, sl in enumerate(slots):
+                        sl.host.reply = (actions[i], ids[i], replies[i])
+                for sl, a, lp, mp_v in zip(slots, actions, logps, maxps, strict=True):
                     sl.current_update = int(gen_update)
                     seg = sl.apply_action(
                         int(a),
@@ -1057,6 +1082,8 @@ class GlobalPPOEnvPool:
         n_eps = 0
         t0 = time.perf_counter()
         actor_s = 0.0
+        wait_s = 0.0
+        collate_s = 0.0
         round_stats = _fresh_stats()
         use_cuda = actor.device.type == "cuda"
         ep_flag = bool(episode_mode)
@@ -1071,7 +1098,7 @@ class GlobalPPOEnvPool:
         def _infer_workers(
             w_ids: Sequence[int],
         ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[tuple[int, int]]]:
-            nonlocal actor_s
+            nonlocal actor_s, collate_s
             flat_frames: list[GlobalFrame] = []
             flat_temps: list[float] = []
             flat_eps: list[float] = []
@@ -1093,14 +1120,16 @@ class GlobalPPOEnvPool:
                 promote_powers=actor.promote_powers,
                 pin_memory=use_cuda,
             )
+            collate_s += time.perf_counter() - ta0
             batch_dev, meta_dev = move_batch_to_device(
                 batch_cpu, meta_cpu, actor.device, non_blocking=use_cuda
             )
+            params = torch.tensor((flat_temps, flat_eps), dtype=torch.float32, pin_memory=use_cuda)
             logits = actor.logits_from_batch(batch_dev, meta_dev)
             acts_t, logp_t, maxp_t = sample_actions_logp_and_maxp(
                 logits,
-                temp=torch.tensor(flat_temps, device=logits.device, dtype=torch.float32),
-                eps=torch.tensor(flat_eps, device=logits.device, dtype=torch.float32),
+                temp=params[0],
+                eps=params[1],
             )
             acts_np = acts_t.cpu().numpy()
             logp_np = logp_t.cpu().numpy()
@@ -1176,11 +1205,15 @@ class GlobalPPOEnvPool:
             _send_workers(g0, a0, lp0, mp0, sl0)
             in_flight: list[int] = g0
             ready: list[int] = g1
-            while not _done_collecting():
-                ar, lpr, mpr, slr = _infer_workers(ready)
-                _send_workers(ready, ar, lpr, mpr, slr)
-                _recv_workers(in_flight, lp_per_w)
-                in_flight, ready = ready, in_flight
+            # The reader only touches the other group's pipes and request slots.
+            with ThreadPoolExecutor(max_workers=1) as reader:
+                while not _done_collecting():
+                    received = reader.submit(_recv_workers, in_flight, lp_per_w)
+                    _send_workers(ready, *_infer_workers(ready))
+                    start_wait = time.perf_counter()
+                    received.result()
+                    wait_s += time.perf_counter() - start_wait
+                    in_flight, ready = ready, in_flight
             # Drain the final in-flight group so self._reqs is clean for next rollout
             _recv_workers(in_flight, lp_per_w)
             self.loss_pool_size = sum(lp_per_w)
@@ -1210,6 +1243,8 @@ class GlobalPPOEnvPool:
         info = {
             "roll_s": round(wall_s, 3),
             "actor_infer_s": round(actor_s, 3),
+            "actor_collate_s": round(collate_s, 3),
+            "group_wait_s": round(wait_s, 3),
             "critic_infer_s": round(critic_s, 3),
             "n_items": len(items),
             "n_segments": len(collected_segs),
