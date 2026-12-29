@@ -260,7 +260,7 @@ internal sealed class SimAiPartner
         try
         {
             Logger.Log($"[SimAiPartner] {Label} ({NetId}) joining the lobby.");
-            object connector = SimLoopbackConnector.Create(host, NetId);
+            var connector = new SimLoopbackConnector(host, NetId);
             (object flow, INetGameService? service) = CreateJoinFlow(connector);
             _flow = flow;
             MethodInfo begin = flow.GetType().GetMethod("Begin")

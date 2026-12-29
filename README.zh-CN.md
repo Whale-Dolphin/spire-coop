@@ -2,25 +2,27 @@
 
 **《杀戮尖塔2》多人合作 AI（含单人基座与单人+多人统一 Mod）**
 
-[English](README.md)
+[English](README.md) · [**Steam 创意工坊订阅**](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)
 
 `spire-coop` 是面向《杀戮尖塔2》（*Slay the Spire 2*）**1–4 人多人合作 AI**（基于统一 6 角色单人基座）的 PyTorch 训练、评测与推理代码库，并配套单人 + 多人统一版游戏内 Mod **`SpireCoop`**：
 
 - **统一单人基座（`SpireToE2EStudent`，70.6M 参数）**：原生 SpireHost 编码前端 + 6 层 SwiGLU Transformer 主干，单模型覆盖全部 6 个角色（铁甲战士、静默猎手、故障机器人、摄政者、死灵编织者、愚者）。
 - **多人合作模型（`Global B2` 与 `M1/M2`）**：同时支持单帧全队联合决策的 **Global B2（`team_global_b2/1`）**（原生战斗等待协同）与自我视角 **M1/M2（`mp_spire_student/1`）**。
-- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.4）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制安装命令按钮（零外部进程）、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板；纯单人 `:9002` 保持兼容原版 Spire Mentor）。
+- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.4）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制下载链接按钮（零外部进程）、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板）。
 - **本机回环推理服务（`spire-coop-mod-server`）**：自动识别权重格式（`127.0.0.1:19042`），支持 `--device auto`（Windows 默认 DirectML，支持 CUDA 的独立环境优先使用 CUDA，Mac 默认 CPU）与**人类优先协作**（地图/共享事件等真人先投票并跟随、宝箱避免抢队友已选遗物）。
 
 > **免责声明**：《杀戮尖塔2》（*Slay the Spire 2*）版权归 Mega Crit Games 所有。本项目为独立研究与工程实现，**与游戏开发商无任何关联，亦未获得其背书**。本仓库**不包含任何游戏资产、游戏二进制/DLL、`catalog.json` 或任何训练权重**。
 >
-> **Mod 兼容提示**：`SpireCoop` 为基于 `Spire Mentor` 改造的单人 + 多人统一版 Mod，请**不要**在游戏内与原版 `Spire Mentor` 同时启用。
+> **已安装 Spire Mentor？** 可以保留订阅。使用 SpireCoop 时，在游戏的 Mods 列表中启用 BaseLib 和 SpireCoop，关闭 Spire Mentor 后重启游戏。切回原版时，关闭 SpireCoop，再启用 Spire Mentor。
+>
+> SpireCoop 已包含基于 Spire Mentor 的单人教练、HUD 和自动出牌功能。同时启用两个 Mod 可能导致面板重叠、F7 / F8 同时触发或重复出牌。单人模式的 `:9002` 兼容的是推理通信协议。修改端口无法消除游戏内的冲突。
 
 ---
 
 ## 下载与安装指南（免装 Python、免上游 SpireNet、免 .NET 9 SDK）
 
 ### 联机好友（零配置）
-在 Steam 创意工坊订阅前置 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127)（`>= 3.4.7`）和 **SpireCoop** 即可直接加入房主房间查看实时概率面板，**无需安装 Python 或任何启动器**。
+在 Steam 创意工坊订阅前置 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127)（`>= 3.4.7`）和 [**SpireCoop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) 即可直接加入房主房间查看实时概率面板，**无需安装 Python 或任何启动器**。
 
 ### 房主或想添加 AI 队友的玩家
 
@@ -29,7 +31,7 @@
 | 你的情况 | 下载 | 包含内容 |
 |---|---|---|
 | 还没有 SpireCoop | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Mod、Step 112 权重、启动器和两个平台的运行环境 |
-| 已在创意工坊订阅 SpireCoop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 内含胜率模型，联网安装运行环境并校验下载的策略权重。Mod 由 Steam 管理 |
+| 已在创意工坊订阅 [SpireCoop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 内含胜率模型，联网安装运行环境并校验下载的策略权重。Mod 由 Steam 管理 |
 
 1. 完整解压 ZIP。Windows x64 双击 **`Install-SpireCoop.bat`**，Apple Silicon Mac 双击 **`Install-SpireCoop.command`**。不要直接在压缩包内运行。
 2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制下载链接」，粘贴到浏览器地址栏下载工坊助手。安装时可保持游戏开启。

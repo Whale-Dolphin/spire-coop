@@ -314,11 +314,16 @@ def ensure_mod_installed_or_updated(
     mod_url = str(manifest.get("mod_url") or "").strip()
     mod_sha = str(manifest.get("mod_sha256") or "").strip()
 
+    refresh_same_version = False
     if status.spirecoop_local is not None:
         cur_v = parse_semver(status.spirecoop_local_version)
         rem_v = parse_semver(remote_ver)
+        # An explicit Full install may carry a rebuilt DLL under the same tag.
+        # Normal launches never overwrite a same-version local build.
         if cur_v is not None and rem_v is not None and cur_v >= rem_v:
-            return "up_to_date"
+            if cur_v > rem_v or not auto_install or offline or not mod_sha or urlparse(mod_url).scheme != "file":
+                return "up_to_date"
+            refresh_same_version = True
         if offline or not mod_url or not mod_sha:
             return "no_manifest_asset"
         target_dir = status.spirecoop_local
@@ -340,6 +345,10 @@ def ensure_mod_installed_or_updated(
             safe_extract_zip(archive, stage)
             # Support archives whose files sit either at root or inside a single `SpireCoop/` folder.
             source_root = stage / "SpireCoop" if (stage / "SpireCoop" / "SpireCoop.dll").is_file() else stage
+            if refresh_same_version:
+                current = target_dir / "SpireCoop.dll"
+                if current.is_file() and current.read_bytes() == (source_root / "SpireCoop.dll").read_bytes():
+                    return "up_to_date"
             target_dir.mkdir(parents=True, exist_ok=True)
             for item in source_root.iterdir():
                 dst = target_dir / item.name

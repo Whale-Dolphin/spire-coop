@@ -2,25 +2,27 @@
 
 **Multiplayer Cooperative AI for *Slay the Spire 2* (with Solo Base)**
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [**Subscribe on Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)
 
 `spire-coop` is a PyTorch training, evaluation, and inference codebase for **1–4 seat cooperative *Slay the Spire 2* agents** built on top of a unified 6-character solo base model, paired with the unified single-player + multiplayer **`SpireCoop`** in-game mod:
 
 - **Unified Solo Base (`SpireToE2EStudent`, 70.6M params)**: native SpireHost tokenization + 6-layer SwiGLU Transformer covering all 6 characters (`IRONCLAD`, `SILENT`, `DEFECT`, `REGENT`, `NECROBINDER`, `FOOL`).
 - **Multiplayer Cooperative Models (`Global B2` & `M1/M2`)**: supports both single-frame team-wide **Global B2 (`team_global_b2/1`)** with native combat `WAIT` and ego-frame **M1/M2 (`mp_spire_student/1`)**.
-- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.4)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click setup command copy button (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights; pure solo `:9002` stays compatible with standalone Spire Mentor).
+- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.4)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click download link copying (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights).
 - **Local Co-op Inference Server (`spire-coop-mod-server`)**: loopback TCP (`127.0.0.1:19042`) with `--device auto` (DirectML on Windows, CUDA first in CUDA-enabled environments, CPU on Mac) and **human-lead co-op assist** (AI partners wait for human players to vote first, follow human map/shared-event votes, and avoid claiming treasure relics already picked by teammates).
 
 > **Disclaimer**: *Slay the Spire 2* is copyright Mega Crit Games. This project is independent and **not affiliated with or endorsed by Mega Crit Games**. This repository contains **no game assets, no game binaries/DLLs, no `catalog.json`, and no trained model weights**.
 >
-> **Mod Compatibility Note**: `SpireCoop` is a unified single-player + multiplayer mod derived from `Spire Mentor`. **Do not enable `SpireCoop` and upstream `Spire Mentor` at the same time** in the game's mod list.
+> **Already have Spire Mentor?** You can keep both subscriptions. In the game's Mods list, enable BaseLib and SpireCoop, disable Spire Mentor, then restart the game. To switch back, disable SpireCoop and enable Spire Mentor instead.
+>
+> SpireCoop includes the solo coach, HUD and autoplay based on Spire Mentor. Enabling both mods can cause overlapping panels, duplicate responses to F7 / F8 or competing card plays. Solo compatibility on `:9002` refers to the inference protocol. Changing ports cannot resolve the in-game conflicts.
 
 ---
 
 ## Download & Installation Guide (No Python Required — Self-Updating Portable Runtime)
 
 ### Co-op Friends (Zero Setup)
-Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) (`>= 3.4.7`) and **SpireCoop** on Steam Workshop, then join the host's lobby. **No Python, launcher, or model weights needed.**
+Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) (`>= 3.4.7`) and [**SpireCoop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) on Steam Workshop, then join the host's lobby. **No Python, launcher, or model weights needed.**
 
 ### Hosting or adding AI teammates
 
@@ -29,7 +31,7 @@ Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=37
 | Your installation | Download | What it does |
 |---|---|---|
 | No SpireCoop yet | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Includes the Mod, Step 112 weights, launcher and both runtimes |
-| Subscribed to SpireCoop on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Includes the critic and downloads the policy and runtime. Steam manages the Mod |
+| Subscribed to [SpireCoop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Includes the critic and downloads the policy and runtime. Steam manages the Mod |
 
 Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts can choose **Copy download link** on the main menu and paste it into a browser. For later sessions, start SpireCoop Launcher or Start-SpireCoop.command on the desktop and the game connects automatically.
 

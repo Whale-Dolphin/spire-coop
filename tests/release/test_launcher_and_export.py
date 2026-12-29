@@ -429,6 +429,14 @@ def test_mod_installer_workshop_precedence_updates_and_zipslip(tmp_path):
         == "up_to_date"
     )
 
+    # Only an explicit reinstall from a verified bundle refreshes a same-version DLL.
+    dll = local_mod / "SpireCoop.dll"
+    dll.write_bytes(b"previous build")
+    assert mi.ensure_mod_installed_or_updated(manifest, explicit_game_dir=game_dir) == "up_to_date"
+    assert dll.read_bytes() == b"previous build"
+    assert mi.ensure_mod_installed_or_updated(manifest, explicit_game_dir=game_dir, auto_install=True) == "updated"
+    assert dll.read_bytes() == b"dll-v0.1.2"
+
     # 4. Downgrade local manifest to v0.1.1 -> auto-updated to v0.1.2
     (local_mod / "SpireCoop.json").write_text(json.dumps({"id": "SpireCoop", "version": "0.1.1"}), encoding="utf-8")
     (local_mod / "SpireCoop.dll").write_text("dll-v0.1.1", encoding="utf-8")

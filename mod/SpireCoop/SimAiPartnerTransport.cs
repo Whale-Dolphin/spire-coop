@@ -7,28 +7,19 @@
 // never inside the sender's call, so ordering and re-entrancy are those of a
 // real network (one reliable, ordered channel per direction).
 //
-// Both base classes and both handler interfaces are the same in v0.107.1 and
-// v0.111.0, except that v0.113.0 added a `string? debugReason = null` to the
-// abstract NetHost.DisconnectClient. A class can only override the signature
-// it was compiled against, and a concrete class that leaves the other
-// build's abstract slot empty fails to LOAD (TypeLoadException), so the two
-// hosts are abstract here and SimNetHosts emits the concrete subclass at run
-// time against whichever DisconnectClient the game declares. What differs is wired in by
-// reflection: NetHostGameService's private _netHost field (v0.111.0 has
-// StartTestHost, v0.107.1 has nothing), and the connection initializer
-// JoinFlow takes (`Connect(NetClientGameService, ...)` in v0.107.1,
-// `Connect(INetClientGameService, ...)` in v0.111.0), which a DispatchProxy
-// implements at run time against whichever interface the game has.
+// The manifest requires v0.114.0+. Compile against the game's four-argument
+// DisconnectClient and connection interface so all transport code ships in the DLL.
 
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
+using System.Threading;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Connection;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Transport;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Platform.Steam;
@@ -37,9 +28,8 @@ namespace SpireMentor;
 
 internal readonly record struct SimLoopbackPacket(byte[] Bytes, NetTransferMode Mode, int Channel);
 
-/// <summary>The host end. Its handler is the host's NetHostGameService.
-/// Abstract: build one with <see cref="SimNetHosts.Create{T}"/>.</summary>
-public abstract class SimLoopbackHost : NetHost
+/// <summary>The host end. Its handler is the host's NetHostGameService.</summary>
+public sealed class SimLoopbackHost : NetHost
 {
     /// <summary>The host's net id in a session of its own, as the game's own
     /// fastmp host uses (the null platform names it; SimAiPartnerNames shows
@@ -56,7 +46,7 @@ public abstract class SimLoopbackHost : NetHost
 
     /// <param name="hostId">The host's net id: <see cref="HostId"/> on its
     /// own, the game's host's (a Steam id) inside a <see cref="SimMixedHost"/>.</param>
-    protected SimLoopbackHost(INetHostHandler handler, ulong hostId)
+    internal SimLoopbackHost(INetHostHandler handler, ulong hostId)
         : base(handler)
     {
         _hostId = hostId;
@@ -115,8 +105,7 @@ public abstract class SimLoopbackHost : NetHost
         }
     }
 
-    /// <summary><c>DisconnectClient</c> of every build; see <see cref="SimNetHosts"/>.</summary>
-    public void DisconnectClientCore(ulong peer, NetError why, bool immediately)
+    public override void DisconnectClient(ulong peer, NetError why, bool immediately = false, string? debugReason = null)
     {
         if (!_clients.Remove(peer, out SimLoopbackClient? client))
         {
@@ -145,7 +134,7 @@ public abstract class SimLoopbackHost : NetHost
         }
         foreach (ulong id in _clients.Keys.ToList())
         {
-            DisconnectClientCore(id, why, immediately: false);
+            DisconnectClient(id, why, immediately: false);
         }
         _running = false;
         _connected.Clear();
@@ -198,11 +187,11 @@ public abstract class SimLoopbackHost : NetHost
 /// same handler (the service), so receiving needs no routing. The platform
 /// stays the game's: names and invites are Steam's as before.
 /// </summary>
-public abstract class SimMixedHost : NetHost
+public sealed class SimMixedHost : NetHost
 {
     private readonly NetHost _game;
 
-    protected SimMixedHost(INetHostHandler handler, NetHost game, SimLoopbackHost partners)
+    internal SimMixedHost(INetHostHandler handler, NetHost game, SimLoopbackHost partners)
         : base(handler)
     {
         _game = game;
@@ -243,16 +232,15 @@ public abstract class SimMixedHost : NetHost
         Partners.SendMessageToAll(data, count, transfer, lane);
     }
 
-    /// <summary><c>DisconnectClient</c> of every build; see <see cref="SimNetHosts"/>.</summary>
-    public void DisconnectClientCore(ulong peer, NetError why, bool immediately)
+    public override void DisconnectClient(ulong peer, NetError why, bool immediately = false, string? debugReason = null)
     {
         if (Partners.HasPeer(peer))
         {
-            Partners.DisconnectClientCore(peer, why, immediately);
+            Partners.DisconnectClient(peer, why, immediately, debugReason);
         }
         else
         {
-            SimNetHosts.DisconnectClient(_game, peer, why, immediately);
+            _game.DisconnectClient(peer, why, immediately, debugReason);
         }
     }
 
@@ -353,47 +341,25 @@ internal sealed class SimLoopbackClient : NetClient
     }
 }
 
-/// <summary>
-/// The connection initializer JoinFlow.Begin takes, implemented at run time
-/// against the game's own IClientConnectionInitializer (its Connect takes a
-/// NetClientGameService in v0.107.1 and an INetClientGameService in
-/// v0.111.0; the object passed is a NetClientGameService in both). v0.113.0
-/// adds <c>Platform</c> and <c>GetHostId()</c>, which its JoinFlow reads
-/// only to describe a failed join (JoinFailureExtraInfo).
-/// </summary>
-public class SimLoopbackConnector : DispatchProxy
+/// <summary>Initializes the partner's in-memory transport for JoinFlow.</summary>
+internal sealed class SimLoopbackConnector(SimLoopbackHost host, ulong netId) : IClientConnectionInitializer
 {
-    private SimLoopbackHost? _host;
-    private ulong _netId;
+    public PlatformType Platform => PlatformType.None;
 
-    internal static IClientConnectionInitializer Create(SimLoopbackHost host, ulong netId)
-    {
-        IClientConnectionInitializer proxy = Create<IClientConnectionInitializer, SimLoopbackConnector>();
-        var self = (SimLoopbackConnector)(object)proxy;
-        self._host = host;
-        self._netId = netId;
-        return proxy;
-    }
+    public ulong? GetHostId() => host.NetId;
 
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    public Task<NetErrorInfo?> Connect(INetClientGameService service, CancellationToken cancellationToken)
     {
-        switch (targetMethod?.Name)
+        if (cancellationToken.IsCancellationRequested)
         {
-            case "get_Platform":
-                return PlatformType.None;
-            case "GetHostId":
-                return (ulong?)_host?.NetId;
+            return Task.FromCanceled<NetErrorInfo?>(cancellationToken);
         }
-        if (targetMethod?.Name != "Connect" || args is not { Length: > 0 } || args[0] is not NetClientGameService service)
-        {
-            throw new NotSupportedException($"SimLoopbackConnector.{targetMethod?.Name}");
-        }
-        var client = new SimLoopbackClient(service, _host!, _netId);
-        service.Initialize(client, PlatformType.None);
+        var client = new SimLoopbackClient(service, host, netId);
+        service.Initialize(client, Platform);
         return Task.FromResult(client.Connect());
     }
 
-    public override string ToString() => $"SimLoopbackConnector({_netId})";
+    public override string ToString() => $"SimLoopbackConnector({netId})";
 }
 
 /// <summary>Builds a host NetHostGameService on the loopback transport.</summary>
@@ -414,7 +380,7 @@ internal static class SimLoopbackHosting
         var service = (NetHostGameService)(version != null
             ? Activator.CreateInstance(typeof(NetHostGameService), version)!
             : Activator.CreateInstance(typeof(NetHostGameService))!);
-        var host = SimNetHosts.Create<SimLoopbackHost>(service, LocalHostId());
+        var host = new SimLoopbackHost(service, LocalHostId());
         NetHostField.SetValue(service, host);
         host.Start();
         return (service, host);
@@ -439,8 +405,8 @@ internal static class SimLoopbackHosting
             case SimLoopbackHost:
                 return null;
             case NetHost game when game.IsConnected:
-                var partners = SimNetHosts.Create<SimLoopbackHost>(service, game.NetId);
-                NetHostField.SetValue(service, SimNetHosts.Create<SimMixedHost>(service, game, partners));
+                var partners = new SimLoopbackHost(service, game.NetId);
+                NetHostField.SetValue(service, new SimMixedHost(service, game, partners));
                 partners.Start();
                 return partners;
             default:
@@ -477,136 +443,5 @@ internal static class SimLoopbackHosting
     {
         Type? versionType = typeof(NetClientGameService).Assembly.GetType(typeof(NetClientGameService).Namespace + ".PeerVersionInfo");
         return versionType?.GetMethod("LocalDefault", BindingFlags.Public | BindingFlags.Static)?.Invoke(null, null);
-    }
-}
-
-/// <summary>
-/// Concrete <see cref="SimLoopbackHost"/> / <see cref="SimMixedHost"/> types,
-/// emitted at run time. NetHost.DisconnectClient is
-/// <c>(ulong, NetError, bool now = false)</c> on v0.107.1 / v0.111.0 and
-/// <c>(ulong, NetError, bool now = false, string? debugReason = null)</c> on
-/// v0.113.0 (Multiplayer.Transport/NetHost.cs:74). The emitted subclass
-/// overrides whichever the running game declares and forwards it to the
-/// host's <c>DisconnectClientCore(ulong, NetError, bool)</c>; the extra debug
-/// reason is dropped. Any OTHER abstract member left open means the game
-/// changed NetHost again: Create then throws, which turns off AI partners
-/// only (the caller logs it), instead of a TypeLoadException wherever the
-/// host type is touched.
-/// </summary>
-public static class SimNetHosts
-{
-    // Guarded by Gate: DefineType throws on a second type of the same name in
-    // one module, so every build of a host type goes through the cache.
-    private static readonly object Gate = new();
-    private static readonly Dictionary<Type, Type> Concrete = new();
-    private static ModuleBuilder? _module;
-
-    private static readonly Lazy<MethodInfo?> NetHostDisconnect =
-        new(() => DisconnectMethod(typeof(NetHost)));
-
-    /// <summary><c>new T(args)</c> for one of the abstract hosts.</summary>
-    internal static T Create<T>(params object[] args) where T : NetHost =>
-        (T)Activator.CreateInstance(Build(typeof(T)), args)!;
-
-    /// <summary><c>host.DisconnectClient(peer, why, now)</c> on any build.</summary>
-    internal static void DisconnectClient(NetHost host, ulong peer, NetError why, bool now)
-    {
-        MethodInfo m = NetHostDisconnect.Value
-            ?? throw new MissingMethodException(nameof(NetHost), nameof(NetHost.DisconnectClient));
-        ParameterInfo[] p = m.GetParameters();
-        var args = new object?[p.Length];
-        args[0] = peer;
-        args[1] = why;
-        args[2] = now;
-        for (int i = 3; i < p.Length; i++) args[i] = p[i].DefaultValue;
-        try
-        {
-            m.Invoke(host, args);
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException != null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-        }
-    }
-
-    /// <summary>NetHost's abstract DisconnectClient: (ulong, NetError, bool, optional...).</summary>
-    private static MethodInfo? DisconnectMethod(Type type) =>
-        type.GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .FirstOrDefault(m =>
-            {
-                ParameterInfo[] p = m.GetParameters();
-                return m.Name == nameof(NetHost.DisconnectClient)
-                    && m.IsAbstract
-                    && p.Length >= 3
-                    && p[0].ParameterType == typeof(ulong)
-                    && p[1].ParameterType == typeof(NetError)
-                    && p[2].ParameterType == typeof(bool)
-                    && p.Skip(3).All(x => x.IsOptional);
-            });
-
-    /// <summary>The concrete subclass of <paramref name="abstractHost"/>,
-    /// emitted once and cached (the wire smoke test calls this too).</summary>
-    private static Type Build(Type abstractHost)
-    {
-        lock (Gate)
-        {
-            if (!Concrete.TryGetValue(abstractHost, out Type? concrete))
-            {
-                concrete = Emit(abstractHost);
-                Concrete[abstractHost] = concrete;
-            }
-            return concrete;
-        }
-    }
-
-    private static Type Emit(Type abstractHost)
-    {
-        _module ??= AssemblyBuilder
-            .DefineDynamicAssembly(new AssemblyName("SpireCoop.NetHosts"), AssemblyBuilderAccess.Run)
-            .DefineDynamicModule("SpireCoop.NetHosts");
-        TypeBuilder tb = _module.DefineType(
-            abstractHost.Name + "Impl",
-            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class,
-            abstractHost);
-
-        foreach (ConstructorInfo ctor in abstractHost.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            if (ctor.IsPrivate)
-                continue;
-            Type[] types = ctor.GetParameters().Select(p => p.ParameterType).ToArray();
-            ConstructorBuilder cb = tb.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, types);
-            ILGenerator il = cb.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            for (int i = 1; i <= types.Length; i++) il.Emit(OpCodes.Ldarg, (short)i);
-            il.Emit(OpCodes.Call, ctor);
-            il.Emit(OpCodes.Ret);
-        }
-
-        MethodInfo core = abstractHost.GetMethod("DisconnectClientCore", new[] { typeof(ulong), typeof(NetError), typeof(bool) })
-            ?? throw new MissingMethodException(abstractHost.Name, "DisconnectClientCore");
-        foreach (MethodInfo open in abstractHost.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                     .Where(m => m.IsAbstract))
-        {
-            if (open != DisconnectMethod(abstractHost))
-            {
-                throw new NotSupportedException(
-                    $"Spire Mentor does not know this game build: NetHost.{open.Name} is abstract and not implemented by {abstractHost.Name}");
-            }
-            Type[] types = open.GetParameters().Select(p => p.ParameterType).ToArray();
-            MethodBuilder mb = tb.DefineMethod(
-                open.Name,
-                MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.HideBySig,
-                open.ReturnType,
-                types);
-            ILGenerator il = mb.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Ldarg_2);
-            il.Emit(OpCodes.Ldarg_3);
-            il.Emit(OpCodes.Call, core);
-            il.Emit(OpCodes.Ret);
-            tb.DefineMethodOverride(mb, open);
-        }
-        return tb.CreateType()!;
     }
 }
