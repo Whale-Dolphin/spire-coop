@@ -383,6 +383,7 @@ internal sealed class SimMpM1Advisor
         Volatile.Write(ref _inflightGen, myGen);
         SimHud.Instance.SetAdvisorStatus(SimAdvisorStatus.Thinking);
         _ = SendQueryAsync(client, meta, seatSpob, descriptors, myGen, advisorGeneration, screen, onReady, team, teamNote);
+        CommunityRecorder.Bind(meta, decision, keptOrigIndices);
     }
 
     /// <summary>What the main thread needs to label a global advisor reply's rows.</summary>

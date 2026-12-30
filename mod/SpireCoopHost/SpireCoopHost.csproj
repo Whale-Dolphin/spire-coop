@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Sts2DataDir Condition="'$(Sts2DataDir)' == ''">$(STS2_GAME_DIR)/data_sts2_windows_x86_64</Sts2DataDir>
+    <SpireCoopDll Condition="'$(SpireCoopDll)' == ''">../SpireCoop/bin/$(Configuration)/net9.0/SpireCoop.dll</SpireCoopDll>
+    <NoWarn>$(NoWarn);MSB3270</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="sts2" HintPath="$(Sts2DataDir)/sts2.dll" Private="false" />
+    <Reference Include="GodotSharp" HintPath="$(Sts2DataDir)/GodotSharp.dll" Private="false" />
+    <Reference Include="SpireCoop" HintPath="$(SpireCoopDll)" Private="false" />
+  </ItemGroup>
+</Project>

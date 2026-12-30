@@ -310,10 +310,8 @@ public sealed class SpireMentorModConfig : SimpleModConfig
         addTickbox(container, L10n.T("Friend: show the host's AI advice (host needs SpireCoop)"), nameof(MpReceiveHostAdvice));
     }
 
-    /// <summary>The mod never starts a program itself (Workshop rules): the
-    /// player runs the launcher, which hosts both advisors on loopback.</summary>
     internal const string LauncherNote =
-        "The mod does not start any program. Start the SpireCoop Launcher yourself: it runs the\nmultiplayer AI server (127.0.0.1:19042, for co-op and 1P+AI rooms);\nthe mod connects to it on this computer only (pure solo :9002 stays compatible with Spire Mentor).\nDownload / one-line installer: https://github.com/Whale-Dolphin/spire-coop/releases";
+        "Hosts can start local AI from the main menu or the SpireCoop badge.\nWorkshop hosts need the GitHub installer and SpireCoop Host enabled.\nFriends receiving shared advice only need BaseLib and SpireCoop.";
 
     public override void SetupConfigUI(Control optionContainer)
     {
@@ -328,6 +326,9 @@ public sealed class SpireMentorModConfig : SimpleModConfig
         AddRow(optionContainer, L10n.T("Coach: also mark good turns with ✓"), nameof(CoachShowGoodTurns), CreateRawTickboxControl);
         AddRow(optionContainer, L10n.T("Game speed"), nameof(GameSpeed), CreateRawSliderControl);
 
+#if SPIRE_MP_M1
+        optionContainer.AddChild(CommunityConsent.SettingsButton());
+#endif
         optionContainer.AddChild(CreateSectionHeader(L10n.T("HUD")));
         AddRow(optionContainer, L10n.T("Show HUD"), nameof(ShowHud), CreateRawTickboxControl);
         AddRow(optionContainer, L10n.T("Show ranked moves"), nameof(ShowRankedList), CreateRawTickboxControl);
@@ -398,6 +399,9 @@ public sealed class SpireMentorModConfig : SimpleModConfig
             cfg.AddLiveRow(container, L10n.T("Start in Coach style (untick: Hints)"), nameof(StartInCoachStyle), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Coach: also mark good turns with ✓"), nameof(CoachShowGoodTurns), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Game speed"), nameof(GameSpeed), cfg.CreateRawSliderControl);
+#if SPIRE_MP_M1
+            container.AddChild(CommunityConsent.SettingsButton());
+#endif
             cfg.AddLiveRow(container, L10n.T("Show HUD"), nameof(ShowHud), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Show ranked moves"), nameof(ShowRankedList), cfg.CreateRawTickboxControl);
             cfg.AddLiveRow(container, L10n.T("Highlight the moves to make"), nameof(ShowCardLabels), cfg.CreateRawTickboxControl);

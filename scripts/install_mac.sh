@@ -241,7 +241,7 @@ import json, sys, time
 out, ver, py_exe, launcher, proto = sys.argv[1:6]
 data = {
     "schema": 1,
-    "version": ver or "0.1.4",
+    "version": ver or "0.1.5",
     "port": 19042,
     "device_hint": "auto",
     "protocol_registered": proto == "true",
@@ -260,10 +260,10 @@ if [[ ${NO_SHORTCUT} -eq 0 && -d "${HOME}/Desktop" ]]; then
     echo "[SpireCoop] Created Desktop launcher: ~/Desktop/Start-SpireCoop.command"
 fi
 
-echo "[SpireCoop] Install complete! Next time just double-click Start-SpireCoop.command."
+echo "[SpireCoop] Workshop hosts: enable SpireCoop Host on next game start."
 
 if [[ ${NO_START} -eq 0 ]]; then
-    EXTRA_ARGS=(--idle-exit-s 300)
+    EXTRA_ARGS=(--idle-exit-s 300 --install-host)
     if [[ -z "$BUNDLE_DIR" || -d "$BUNDLE_DIR/models" ]]; then EXTRA_ARGS+=(--install-mod); fi
     if [[ -n "${GAME_DIR}" ]]; then
         EXTRA_ARGS+=(--game-dir "${GAME_DIR}")

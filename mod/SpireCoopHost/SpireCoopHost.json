@@ -1,0 +1,12 @@
+{
+  "id": "SpireCoopHost",
+  "name": "SpireCoop Host",
+  "author": "Whale-Dolphin",
+  "description": "Optional GitHub host add-on. Start the installed SpireCoop AI from the game via spirecoop://start.",
+  "version": "0.1.5",
+  "has_pck": false,
+  "has_dll": true,
+  "affects_gameplay": false,
+  "dependencies": [{"id": "SpireCoop", "min_version": "0.1.5"}],
+  "min_game_version": "0.114.0"
+}

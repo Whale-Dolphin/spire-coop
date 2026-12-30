@@ -67,7 +67,7 @@ function Write-InstalledMarker([string]$Version, [string]$PythonPath, [string]$D
     $markerPath = Join-Path $Root "installed.json"
     $obj = [ordered]@{
         schema = 1
-        version = if ($Version) { $Version } else { "0.1.4" }
+        version = if ($Version) { $Version } else { "0.1.5" }
         port = 19042
         device_hint = $DeviceHint
         protocol_registered = $ProtocolOk
@@ -324,7 +324,7 @@ if (-not $NoShortcut) {
 }
 
 if (-not $NoStart) {
-    $launchArgs = @("-u", (Join-Path $AppDir "spirecoop_launcher.py"), "--updated", "--background")
+    $launchArgs = @("-u", (Join-Path $AppDir "spirecoop_launcher.py"), "--updated", "--background", "--install-host")
     if ($BundledModels -or -not $BundledApp) { $launchArgs += "--install-mod" }
     if ($GameDir) {
         $launchArgs += @("--game-dir", (Resolve-Path -LiteralPath $GameDir).Path)
@@ -332,4 +332,4 @@ if (-not $NoStart) {
     & $PythonExe @launchArgs
     if ($LASTEXITCODE -ne 0) { throw "AI startup failed. See $Root\launcher.log" }
 }
-Write-Host "[SpireCoop] Install complete. You can delete the extracted installer folder." -ForegroundColor Green
+Write-Host "[SpireCoop] Install complete. Workshop hosts: enable SpireCoop Host on next game start. You can delete the extracted installer folder." -ForegroundColor Green

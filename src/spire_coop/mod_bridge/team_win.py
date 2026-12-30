@@ -31,11 +31,18 @@ class TeamWinPredictor:
             with file.open("rb") as f:
                 return hashlib.file_digest(f, "sha256").hexdigest()
 
-        if sha256(path) != "ea30034eac86df9a355f1263ace09b50dd4c156f66f0e014af2f91322315a887":
-            raise ValueError("cal4 requires the matching Step 112 actor")
+        from spire_coop.models.wc580 import ACTOR_SHA256
+        # The cal4 file carries its own complete Step 112 encoder. Never load
+        # WC580 weights into it. Show it as a legacy reference on the new policy.
+        if sha256(path) not in {
+            "ea30034eac86df9a355f1263ace09b50dd4c156f66f0e014af2f91322315a887",
+            ACTOR_SHA256,
+        }:
+            raise ValueError("unsupported actor for the independent Step 112 cal4 estimator")
         bundled = Path(__file__).resolve().parents[3] / "critic.pt"
         ckpt = bundled if bundled.is_file() else path.with_name("critic.pt")
-        if sha256(ckpt) != "0b5b095e11d0e38a5c5f73c149fdddd053c7e28f13a86857898e29616ac0e6d1":
+        critic_hash = sha256(ckpt)
+        if critic_hash != "0b5b095e11d0e38a5c5f73c149fdddd053c7e28f13a86857898e29616ac0e6d1":
             raise ValueError("invalid Step 112 cal4 digest")
         state = torch.load(ckpt, map_location="cpu", weights_only=True, mmap=True)
         if (state.get("format") != "team_global_b2_critic/1" or not state.get("actor_exact_match")
@@ -69,7 +76,9 @@ class TeamWinPredictor:
             vocab_hash=int(tokenizer.vocab.hash), catalog_hash=int(getattr(catalog, "hash", 0) or 0),
             team_features=team_features,
         )
-        return cls(critic, backend)
+        instance = cls(critic, backend)
+        instance.critic_hash = critic_hash
+        return instance
 
     @torch.inference_mode()
     def predict(self, spob: bytes, seat: int) -> float:

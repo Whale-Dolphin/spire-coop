@@ -40,6 +40,7 @@ public sealed class HelloMessage
 
 public sealed class HelloAckMessage
 {
+    [JsonPropertyName("actor_hash")] public string? ActorHash { get; set; }
     [JsonPropertyName("protocol_version")] public int ProtocolVersion { get; set; } = 1;
     [JsonPropertyName("ok")] public bool Ok { get; set; }
     [JsonPropertyName("error")] public string? Error { get; set; }
@@ -144,6 +145,7 @@ public sealed class WaitForEntry
 
 public sealed class StateEventMessage
 {
+    [JsonPropertyName("critic_hash")] public string? CriticHash { get; set; }
     [JsonPropertyName("team_win_ticket")] public long TeamWinTicket { get; set; }
     [JsonPropertyName("p_win")] public double? TeamWinProbability { get; set; }
     [JsonPropertyName("event")] public string Event { get; set; } = "";

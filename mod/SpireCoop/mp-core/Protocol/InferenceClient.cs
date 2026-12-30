@@ -28,6 +28,9 @@ public sealed class InferenceClient : IDisposable
         _port = port;
     }
 
+    public Action<DecisionRequestMeta, ReadOnlyMemory<byte>>? OnFrame;
+    public Action<DecisionReplyMessage>? OnReply;
+    public Action<StateEventMessage>? OnEstimate;
     public int Port => _port;
     public TeamWinEstimate TeamWin { get; } = new();
     public bool IsConnected => _connected && _tcp != null && _tcp.Connected && _stream != null;
@@ -87,13 +90,16 @@ public sealed class InferenceClient : IDisposable
         try
         {
             byte[] encoded = WireCodec.Encode(WireMessageType.DecisionRequest, meta, spobFrame.Span);
+            OnFrame?.Invoke(meta, spobFrame);
             await SendBytesAsync(stream, encoded, ct).ConfigureAwait(false);
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(timeout);
             using CancellationTokenRegistration reg = timeoutCts.Token.Register(
                 () => tcs.TrySetCanceled(timeoutCts.Token));
-            return await tcs.Task.ConfigureAwait(false);
+            var reply = await tcs.Task.ConfigureAwait(false);
+            OnReply?.Invoke(reply);
+            return reply;
         }
         finally
         {
@@ -150,7 +156,10 @@ public sealed class InferenceClient : IDisposable
                     {
                         var evt = WireCodec.DeserializeJson<StateEventMessage>(env.Value);
                         if (evt.Event == "team_win" && ReferenceEquals(_stream, stream))
+                        {
+                            OnEstimate?.Invoke(evt);
                             TeamWin.Observe(evt.TeamWinTicket, evt.TeamWinProbability, Environment.TickCount64);
+                        }
                         break;
                     }
                     case WireMessageType.Error:

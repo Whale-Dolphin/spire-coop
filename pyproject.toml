@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spire-coop"
-version = "0.1.4"
+version = "0.1.5"
 description = "Multiplayer Cooperative AI for Slay the Spire 2 (with Solo Base)"
 readme = "README.md"
 license = "MIT"
@@ -41,6 +41,9 @@ spire-coop-mod-server = "spire_coop.mod_bridge.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"spire_coop.models" = ["wc580_vocab.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

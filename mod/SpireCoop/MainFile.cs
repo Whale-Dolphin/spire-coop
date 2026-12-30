@@ -29,7 +29,7 @@ public static class MainFile
 {
     public const string ModId = "SpireCoop";
     // Keep in sync with SpireCoop.json "version".
-    public const string ModVersion = "0.1.4";
+    public const string ModVersion = "0.1.5";
 
     private static Harmony? _patcher;
 
@@ -84,6 +84,10 @@ public static class MainFile
             {
                 Logger.Log($"  SKIP: SimSnapshots - {ex.Message}");
             }
+#if SPIRE_MP_M1
+            try { CommunityRecorder.Install(_patcher); }
+            catch (Exception ex) { Logger.Log($"  SKIP: community replay - {ex.Message}"); }
+#endif
 
             if (config.SpeedPatches)
             {

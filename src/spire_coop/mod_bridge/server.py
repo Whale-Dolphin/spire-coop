@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import dataclasses
+import hashlib
 import os
 import time
 from dataclasses import dataclass
@@ -72,6 +73,7 @@ class HandshakeExpectation:
     sts2_sha256: str | None = None
     reset_flags: int | None = None
     min_mod_version: str = "0.1.0"
+    actor_hash: str | None = None
 
 
 class _TeamWinSession:
@@ -106,9 +108,11 @@ class _TeamWinSession:
             self.next_at = time.monotonic() + 30.0
             p = None
         try:
-            await write_envelope(writer, WireMessageType.STATE_EVENT, {
-                "event": "team_win", "team_win_ticket": ticket, "p_win": p,
-            })
+            event = {"event": "team_win", "team_win_ticket": ticket, "p_win": p}
+            digest = getattr(self.predictor, "critic_hash", None)
+            if isinstance(digest, str) and p is not None:
+                event["critic_hash"] = digest
+            await write_envelope(writer, WireMessageType.STATE_EVENT, event)
         except (ConnectionError, RuntimeError):
             pass
 
@@ -222,6 +226,7 @@ class MultiplayerInferenceServer:
                         "ok": err is None,
                         "error": err,
                         "model_format": self._backend.model_format,
+                        "actor_hash": self._expect.actor_hash,
                         "supports_wait": self._backend.supports_wait,
                         "supports_comm": self._backend.supports_comm,
                         "device": self._backend.device,
@@ -607,9 +612,12 @@ def main(argv: list[str] | None = None, *, on_listening: Callable[[], None] | No
             base_b2_ckpt=args.base_b2_ckpt,
             global_wait=not args.no_global_wait,
         )
+        with open(os.path.expanduser(args.checkpoint), "rb") as stream:
+            actor_hash = hashlib.file_digest(stream, "sha256").hexdigest()
         catalog_hash = int(getattr(backend, "catalog_hash", 0))
         expect = HandshakeExpectation(
             vocab_hash=int(getattr(backend, "vocab_hash", 0)),
+            actor_hash=actor_hash,
             catalog_hash=catalog_hash if catalog_hash != 0 else None,
             sts2_sha256=args.sts2_sha256,
             reset_flags=args.reset_flags,

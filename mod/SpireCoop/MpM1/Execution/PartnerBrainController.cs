@@ -495,6 +495,7 @@ internal sealed class PartnerBrainController
             promptStep,
             meta,
             seatSpob);
+        CommunityRecorder.Bind(meta, decision, keptOrigIndices);
     }
 
     private async Task DispatchQueryAsync(

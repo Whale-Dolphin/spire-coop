@@ -249,7 +249,8 @@ def write_vocab_seed_from_checkpoint(model_path: Path, vocab_dir: Path) -> Path 
         state = torch.load(model_path, map_location="cpu", weights_only=True)
     except Exception:
         return None
-    registry = state.get("vocab_registry")
+    from spire_coop.models.wc580 import with_training_registry
+    registry = with_training_registry(state).get("vocab_registry")
     if not isinstance(registry, dict) or not registry:
         return None
     vocab_dir.mkdir(parents=True, exist_ok=True)
@@ -389,7 +390,7 @@ def write_installed_marker(
         protocol_registered = bool(existing.get("protocol_registered", False))
     payload = {
         "schema": 1,
-        "version": version or str(existing.get("version") or "0.1.4"),
+        "version": version or str(existing.get("version") or "0.1.5"),
         "port": int(port),
         "device_hint": device_hint,
         "protocol_registered": bool(protocol_registered),
@@ -510,6 +511,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--no-update", action="store_true", help="Skip automatic app/mod update check")
+    parser.add_argument("--install-host", action="store_true", help="Install the optional local SpireCoop Host add-on for Workshop subscribers")
     parser.add_argument("--install-mod", action="store_true", help="Auto-install Mod into game folder if not on Workshop")
     parser.add_argument("--auto-wake", action="store_true", help="Launched via spirecoop://start (single-instance + idle VRAM release)")
     parser.add_argument("--background", action="store_true", help="Run the installed Windows AI server without a console")
@@ -532,6 +534,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(raw_argv)
 
+    if args.install_host:
+        from spire_coop.mod_bridge.mod_installer import install_host_addon
+        install_host_addon(HERE, _load_local_manifest(args.manifest), args.game_dir)
+        raw_argv.remove("--install-host")
+
     if (args.auto_wake or args.background) and _is_port_listening(args.port):
         print(f"[SpireCoop] Local AI server already listening on 127.0.0.1:{args.port}.", flush=True)
         return 0
@@ -546,6 +553,12 @@ def main(argv: list[str] | None = None) -> int:
     # 0. Layer 3 fast auto-update (~150 KB app code + manifest check, skipped on --offline / --no-update)
     if not args.offline and not args.no_update and not args.updated and not args.release_url:
         remote = fetch_remote_manifest(args.manifest_url, timeout=4.0)
+        if remote is not None:
+            from spire_coop.mod_bridge.mod_installer import parse_semver
+            local_version = parse_semver(local_manifest.get("app_version") or local_manifest.get("version"))
+            remote_version = parse_semver(remote.get("app_version") or remote.get("version"))
+            if local_version and (not remote_version or remote_version < local_version):
+                remote = None
         if remote is not None:
             try:
                 new_launcher = update_app_layer(local_manifest, remote, app_install_dir())
@@ -567,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["SPIRECOOP_APP_VERSION"] = app_ver
 
     try:
-        write_installed_marker(version=app_ver or "0.1.4", port=args.port, device_hint=args.device)
+        write_installed_marker(version=app_ver or "0.1.5", port=args.port, device_hint=args.device)
     except Exception:
         pass
 

@@ -50,6 +50,11 @@ def workshop(out, config):
         put(package, "app/SpireCoop.zip", mod.read_bytes())
         # Include inside app/ so installers and in-place updates keep it together.
         package.write(critic, "app/critic.pt", compress_type=ZIP_DEFLATED, compresslevel=1)
+        # Optional local host add-on. Never included in the Steam upload.
+        host = ROOT / "mod/SpireCoopHost"
+        for path in (host / "SpireCoopHost.json", host / "bin/Release/net9.0/SpireCoopHost.dll"):
+            config["host_" + path.suffix[1:] + "_sha256"] = digest(path)
+            put(package, "app/host/" + path.name, path.read_bytes())
         put(package, "app/manifest.json", json.dumps(config, indent=2).encode())
     config["app_sha256"] = digest(out / WORKSHOP)
     CONFIG.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")

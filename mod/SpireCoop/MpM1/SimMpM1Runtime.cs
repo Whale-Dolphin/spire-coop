@@ -156,7 +156,12 @@ internal static class SimMpM1Runtime
         MpSyncObserverPatches.Install(harmony);
         HostModPresence.Install(harmony);
 
-        _client = new InferenceClient(_settings.ServerPort);
+        _client = new InferenceClient(_settings.ServerPort)
+        {
+            OnFrame = CommunityRecorder.Frame,
+            OnReply = CommunityRecorder.Reply,
+            OnEstimate = CommunityRecorder.Estimate,
+        };
         _stateProvider = new ClientObsStateProvider(
             IsAnyPartnerPotionQueued,
             seat => _choiceResolver?.HasOpenRewardScreen(seat) ?? false);
@@ -264,7 +269,7 @@ internal static class SimMpM1Runtime
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
     public const string WorkshopInstallerUrl =
-        "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.4/SpireCoop-Workshop.zip";
+        "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop.zip";
 
     // The Steam overlay can prompt for an empty filename on ZIP links.
     // Only write to the clipboard in response to an explicit button press.
@@ -289,30 +294,31 @@ internal static class SimMpM1Runtime
     public static string LinkCopiedHint =>
         L10n.T("Link copied. Paste it into your browser to download the ZIP.");
 
+    public static bool CanStart =>
 #if SPIRE_WORKSHOP
-    // Workshop rule 2: the player starts the companion separately. Only reconnect over loopback.
-    public static string StartHint => Godot.OS.GetName() == "macOS"
-        ? L10n.T("Double-click Start-SpireCoop.command on your desktop.")
-        : L10n.T("Double-click SpireCoop Launcher on your desktop.");
-
-    public static bool TryAutoWakeLauncher(string reason, bool force = false) => false;
+        HostLauncher.Request != null;
 #else
+        true;
+#endif
+
+    public static string PatchHint => L10n.IsZh ? "房主安装 GitHub 补丁并启用 SpireCoop Host 后可在游戏内启动 AI。" :
+        "Hosts can install the GitHub patch and enable SpireCoop Host to start AI in game.";
+
+#if !SPIRE_WORKSHOP
     public const string AutoWakeUri = "spirecoop://start";
     public const string WinInstallCommand =
         "irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex";
     public const string MacInstallCommand =
         "curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash";
 
-    /// <summary>Silently wake an already-installed SpireCoop AI runtime via the OS-registered
-    /// `spirecoop://start` URI scheme (pure Godot OS.ShellOpen, zero Process.Start / P/Invoke).
-    /// Returns true if a wake request was issued.</summary>
+#endif
     public static bool TryAutoWakeLauncher(string reason, bool force = false)
     {
         if (!_installed || !Enabled || IsConnected)
         {
             return false;
         }
-        if (!IsLauncherInstalled)
+        if (!IsLauncherInstalled || !CanStart)
         {
             return false;
         }
@@ -321,22 +327,24 @@ internal static class SimMpM1Runtime
         {
             return false;
         }
-        _lastAutoWakeUtc = now;
         try
         {
-            Godot.OS.ShellOpen(AutoWakeUri);
-            ModLog.Info($"Auto-waking installed SpireCoop AI runtime via {AutoWakeUri} (reason={reason}).");
+#if SPIRE_WORKSHOP
+            if (HostLauncher.Request?.Invoke() != true) return false;
+#else
+            if (Godot.OS.ShellOpen(AutoWakeUri) != Godot.Error.Ok) return false;
+#endif
+            _lastAutoWakeUtc = now;
+            ModLog.Info($"Local AI start requested ({reason}).");
             TriggerReconnectIfNeeded(force: true);
             return true;
         }
         catch (Exception ex)
         {
-            ModLog.Warn($"Auto-wake via {AutoWakeUri} failed: {ex.Message}");
+            ModLog.Warn($"Local AI start failed: {ex.Message}");
             return false;
         }
     }
-
-#endif
 
     /// <summary>Gentle reconnect probe used while sitting on the Main Menu so installing
     /// or launching the AI engine turns the main-menu status badge green automatically.</summary>
@@ -405,11 +413,8 @@ internal static class SimMpM1Runtime
             }
             if (IsLauncherInstalled)
             {
-#if SPIRE_WORKSHOP
-                return StartHint;
-#else
-                return L10n.T("SpireCoop AI engine is installed but currently asleep. Click \"Start AI Engine\" on the top-right bar to wake it automatically.");
-#endif
+                if (!CanStart) return PatchHint;
+                return L10n.IsZh ? "点击右上角「启动 AI」即可连接。" : "Click Start AI at the top right to connect.";
             }
             // The mod never starts external processes (Workshop rules): guide the host cleanly.
             return L10n.F(
@@ -622,6 +627,7 @@ internal static class SimMpM1Runtime
     private static void ConfigureControllerForRun(RunState run)
     {
         _configuredRun = run;
+        CommunityRecorder.Begin(run);
         _client?.TeamWin.Reset();
         bool isHost = RunManager.Instance?.NetService?.Type != NetGameType.Client || SimAiPartnerSession.Active != null;
         if (!IsConnected && isHost)

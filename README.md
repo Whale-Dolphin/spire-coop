@@ -8,7 +8,7 @@
 
 - **Unified Solo Base (`SpireToE2EStudent`, 70.6M params)**: native SpireHost tokenization + 6-layer SwiGLU Transformer covering all 6 characters (`IRONCLAD`, `SILENT`, `DEFECT`, `REGENT`, `NECROBINDER`, `FOOL`).
 - **Multiplayer Cooperative Models (`Global B2` & `M1/M2`)**: supports both single-frame team-wide **Global B2 (`team_global_b2/1`)** with native combat `WAIT` and ego-frame **M1/M2 (`mp_spire_student/1`)**.
-- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.4)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click download link copying (zero external processes), automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights).
+- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.5)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click download link copying, automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights).
 - **Local Co-op Inference Server (`spire-coop-mod-server`)**: loopback TCP (`127.0.0.1:19042`) with `--device auto` (DirectML on Windows, CUDA first in CUDA-enabled environments, CPU on Mac) and **human-lead co-op assist** (AI partners wait for human players to vote first, follow human map/shared-event votes, and avoid claiming treasure relics already picked by teammates).
 
 > **Disclaimer**: *Slay the Spire 2* is copyright Mega Crit Games. This project is independent and **not affiliated with or endorsed by Mega Crit Games**. This repository contains **no game assets, no game binaries/DLLs, no `catalog.json`, and no trained model weights**.
@@ -30,18 +30,22 @@ Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=37
 
 | Your installation | Download | What it does |
 |---|---|---|
-| No SpireCoop yet | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Includes the Mod, Step 112 weights, launcher and both runtimes |
+| No SpireCoop yet | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Includes the Mod, WC580 weights, launcher and both runtimes |
 | Subscribed to [SpireCoop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Includes the critic and downloads the policy and runtime. Steam manages the Mod |
 
-Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts can choose **Copy download link** on the main menu and paste it into a browser. For later sessions, start SpireCoop Launcher or Start-SpireCoop.command on the desktop and the game connects automatically.
+Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts should restart the game and enable the separate **SpireCoop Host** add-on after installation. Click **Start AI** on the main menu or toolbar, or add an AI teammate to start automatically. Guests only need BaseLib and the Workshop mod.
 
 On Windows, the installer closes automatically on success. You can then delete the extracted folder. The AI runs in the background and exits after five idle minutes without a game connection.
 
-Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and reuses verified Step 112 weights.
+Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and verifies the WC580 policy. The optional Step 112 cal4 estimate has not been recalibrated for WC580.
+
+### Run data sharing
+
+Uploads are off by default. With your agreement, newly started and completed runs with one human and AI teammates share versions, party, difficulty, outcome, seed, card order, combat states, actions and model predictions for community statistics and AI training. Data is retained at spirecoop.yf-cheng.com for 90 days. Pending uploads retry for up to 7 days. Choose **Decline** under Mod settings → Run data sharing to stop sharing and request deletion.
 
 ### AI team win estimate (off by default)
 
-Enable **AI team win estimate (multiplayer)** in Mod settings under HUD, or open SpireCoop → Settings during a run. The next local co-op decision loads the model. The top-right badge estimates the team's chance of winning the entire run. Switching it off hides the number and stops new predictions. Both ZIPs include the Step 112 cal4 critic. The Workshop subscription alone contains no weights.
+During co-op, open **SpireCoop → Win % → On** or enable **AI team win estimate (multiplayer)** under Panels → Settings. The next local co-op decision loads the model. The top-right badge estimates the team's chance of winning the entire run. Switching it off hides the number and stops new predictions. Both ZIPs include the Step 112 cal4 critic. The Workshop subscription alone contains no weights.
 
 Estimates run on the CPU in the background at most once every two seconds and expire after 30 seconds. Guests who only receive host advice need no AI runtime and do not receive this estimate. The training configuration used four seats. Treat other party sizes as experimental. Action probabilities are separate.
 

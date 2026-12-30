@@ -301,8 +301,9 @@ class GlobalB2PolicyBackend:
         vocab = Vocab.load(vdir / "vocab.json")
         catalog = Catalog.load(vdir / "catalog.json", vocab)
         raw_state = state if state is not None else torch.load(ckpt, map_location="cpu", weights_only=True)
+        from spire_coop.models.wc580 import with_training_registry
         st = _check_global_checkpoint(
-            raw_state, int(vocab.hash), allow_compat_vocab=allow_compat_vocab, live_vocab=vocab
+            with_training_registry(raw_state), int(vocab.hash), allow_compat_vocab=allow_compat_vocab, live_vocab=vocab
         )
 
         # Prefer embedded architecture configs. Legacy exports can use an optional
@@ -336,6 +337,12 @@ class GlobalB2PolicyBackend:
         team_features = bool(st.get("team_features")) or any(k.startswith(TEAM_FEATURES_PREFIX) for k in sd)
         if team_features:
             attach_team_features(net, tokenizer.layout)
+        if "boss_features.weight" in sd:
+            from spire_coop.models.boss25_features import attach_boss_features
+
+            if not team_features or tuple(sd["boss_features.weight"].shape) != (25, net.cfg.dim):
+                raise ValueError("WC580 requires team features and a 25-row boss embedding")
+            attach_boss_features(net, tokenizer, catalog.raw)
         net.load_state_dict(sd, strict=True)
         net.to(torch.device(device.torch_device))
         place_trunk_on_device(net, device)

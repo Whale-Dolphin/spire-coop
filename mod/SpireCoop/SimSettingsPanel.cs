@@ -118,7 +118,7 @@ internal sealed class SimSettingsPanel
 
             var title = new HBoxContainer();
             title.AddThemeConstantOverride("separation", 8);
-            Label titleLabel = SimUiKit.SmallLabel(L10n.T("Spire Mentor settings"), Colors.White, 16);
+            Label titleLabel = SimUiKit.SmallLabel(L10n.IsZh ? "SpireCoop 设置" : "SpireCoop settings", Colors.White, 16);
             titleLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             title.AddChild(titleLabel);
             title.AddChild(SimUiKit.MakeButton("✕", L10n.T("Close"), Toggle));

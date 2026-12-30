@@ -201,6 +201,39 @@ def inspect_mod_install(explicit_game_dir: str | Path | None = None) -> ModInsta
     )
 
 
+def install_host_addon(app: Path, manifest: dict, game_dir: Path | None = None) -> bool:
+    """Only the GitHub installer calls this. Never write into Steam's Workshop tree."""
+    status = inspect_mod_install(game_dir)
+    if status.spirecoop_workshop is None or status.mods_dir is None:
+        return False
+    if status.spirecoop_local is not None:
+        raise RuntimeError("Duplicate SpireCoop detected. Keep only the Workshop copy before installing Host.")
+    folder = status.mods_dir / "SpireCoopHost"
+    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+        raise RuntimeError("Unexpected link in SpireCoopHost install path")
+    files = {}
+    for suffix in ("dll", "json"):
+        name = "SpireCoopHost." + suffix
+        data = (app / "host" / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != manifest.get("host_" + suffix + "_sha256"):
+            raise ValueError(f"Host patch checksum mismatch: {name}")
+        files[name] = data
+    info = json.loads(files["SpireCoopHost.json"])
+    if info["id"] != "SpireCoopHost" or info["version"] != manifest["version"]:
+        raise ValueError("Wrong Host patch version")
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        dest = folder / name
+        if dest.is_file() and dest.read_bytes() == data:
+            continue
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            staged = Path(tmp) / name
+            staged.write_bytes(data)
+            os.replace(staged, dest)
+    print("[SpireCoop] Host patch installed. Restart the game and enable SpireCoop Host.", flush=True)
+    return True
+
+
 def safe_extract_zip(archive_path: Path, dest_dir: Path) -> list[Path]:
     """Extract a zip safely into `dest_dir`, rejecting any ZipSlip path traversal or symlinks."""
     dest_resolved = dest_dir.resolve()

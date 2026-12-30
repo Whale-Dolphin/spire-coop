@@ -108,3 +108,11 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Private community run data
+*.json.gz
+*.mcr
+*.receipt
+*.sqlite*
+community/**/frames.npz
+community/**/decisions.jsonl

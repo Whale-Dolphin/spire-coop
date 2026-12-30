@@ -170,6 +170,7 @@ internal sealed class SimMainMenuSetupCard
         }
 
 #if SPIRE_MP_M1
+        CommunityConsent.PromptIfNeeded();
         if (!SimMpM1Runtime.Enabled)
         {
             _card.Visible = false;
@@ -184,12 +185,12 @@ internal sealed class SimMainMenuSetupCard
         }
 
         bool connected = SimMpM1Runtime.IsConnected;
-        bool installed = SimMpM1Runtime.IsLauncherInstalled;
+        bool installed = SimMpM1Runtime.IsLauncherInstalled && SimMpM1Runtime.CanStart;
         bool waking = SimMpM1Runtime.IsAutoWakePending;
         string deviceLabel = SimMpM1Runtime.ConnectedDeviceLabel;
 
         // If the user explicitly clicked "I'm a co-op friend · Skip" and isn't installed/connected, stay hidden.
-        if (!connected && !installed && IsDismissed)
+        if (!connected && !installed && IsDismissed && !SimMpM1Runtime.IsLauncherInstalled)
         {
             _card.Visible = false;
             return;
@@ -246,18 +247,13 @@ internal sealed class SimMainMenuSetupCard
             var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             row.AddThemeConstantOverride("separation", 8);
             row.AddChild(SimUiKit.SmallLabel(waking ? "◐" : "●", accent, 14));
-#if SPIRE_WORKSHOP
-            string txt = SimMpM1Runtime.StartHint;
-#else
             string txt = waking
                 ? L10n.T("SpireCoop AI initializing…")
                 : L10n.T("SpireCoop AI installed · auto-starts in lobby");
-#endif
             Label lbl = SimUiKit.SmallLabel(txt, SpireCoopTheme.TextPrimary, 14);
             lbl.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(lbl);
 
-#if !SPIRE_WORKSHOP
             if (!waking)
             {
                 Button warmBtn = SimUiKit.MakeButton(L10n.T("Start now"), "", () =>
@@ -271,7 +267,6 @@ internal sealed class SimMainMenuSetupCard
                 SpireCoopTheme.StylePrimaryButton(warmBtn, SpireCoopTheme.Cyan);
                 row.AddChild(warmBtn);
             }
-#endif
             _body.AddChild(row);
             return;
         }
@@ -293,7 +288,8 @@ internal sealed class SimMainMenuSetupCard
         _body.AddChild(SpireCoopTheme.MakeDivider());
 
         Label desc = SimUiKit.SmallLabel(
-            L10n.T("Hosts can copy this link into a browser, extract the ZIP and double-click Install-SpireCoop.bat (Windows) or Install-SpireCoop.command (Mac). Guests can skip this step."),
+            L10n.IsZh ? "加入好友的房间可直接看提示。房主请复制链接下载，解压后运行 Install-SpireCoop.bat（Mac 用 .command），重启游戏并启用 SpireCoop Host。" :
+            "Guests can view host advice now. Hosts: download and extract the ZIP, run Install-SpireCoop.bat (.command on Mac), restart and enable SpireCoop Host.",
             SpireCoopTheme.TextPrimary, 13);
         desc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         desc.CustomMinimumSize = new Vector2(CardWidth - 28f, 0f);

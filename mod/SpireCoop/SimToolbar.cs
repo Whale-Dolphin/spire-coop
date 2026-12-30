@@ -111,6 +111,11 @@ internal sealed class SimToolbar
     private readonly Dictionary<MentorMode, Button> _modeButtons = new();
     private Label? _modeCaption;
     private Label? _viewCaption;
+#if SPIRE_MP_M1
+    private Label? _winCaption;
+    private HBoxContainer? _winRow;
+    private Button? _winOff, _winOn;
+#endif
     private Label? _decisionCaption;
     private Label? _autoplayCaption;
     private Label? _speedCaption;
@@ -406,11 +411,7 @@ internal sealed class SimToolbar
 
 #if SPIRE_MP_M1
         _setupLauncher = SimUiKit.MakeButton(L10n.T("Copy download link"),
-#if SPIRE_WORKSHOP
-            L10n.T("Only the host needs the desktop AI launcher."),
-#else
-            L10n.T("Local AI engine is not running (host only). Click to start it or copy the installer link."),
-#endif
+            "Start local AI or copy the host installer link",
             OnSetupLauncherPressed, SetHint);
         SimUiKit.SetLit(_setupLauncher, SpireCoopTheme.Gold);
         _setupLauncher.Visible = false;
@@ -430,7 +431,7 @@ internal sealed class SimToolbar
         row.AddChild(grip);
 
         _badge = SimUiKit.MakeButton(MentorBadge.Name,
-            L10n.T("Spire Mentor: click for the controls (mode, autoplay, speed, rewind, panels)"),
+            L10n.T("SpireCoop: click for the controls (mode, autoplay, speed, rewind, panels)"),
             OnBadgePressed, SetHint);
         _badge.AddThemeFontSizeOverride("font_size", 15);
         row.AddChild(_badge);
@@ -506,6 +507,20 @@ internal sealed class SimToolbar
         _viewCaption = AddSection(grid, L10n.T("View"), _viewRow);
         _viewCaption.Visible = false;
         _viewRow.Visible = false;
+#if SPIRE_MP_M1
+        _winRow = Cell(2);
+        _winOff = SimUiKit.MakeButton(L10n.IsZh ? "关" : "Off",
+            "Hide the estimate and stop prediction",
+            () => SetWinEstimate(false), SetHint);
+        _winOn = SimUiKit.MakeButton(L10n.IsZh ? "开" : "On",
+            "Show the team win estimate from the next decision (Step 112 reference)",
+            () => SetWinEstimate(true), SetHint);
+        _winOff.CustomMinimumSize = _winOn.CustomMinimumSize = new Vector2(46, 0);
+        _winRow.AddChild(_winOff);
+        _winRow.AddChild(_winOn);
+        _winCaption = AddSection(grid, L10n.IsZh ? "AI 胜率" : "Win %", _winRow);
+        _winCaption.Visible = _winRow.Visible = false;
+#endif
 
         HBoxContainer decision = Cell(4);
         _peek = SimUiKit.MakeButton(L10n.T("Peek  F5"),
@@ -691,21 +706,23 @@ internal sealed class SimToolbar
     }
 
 #if SPIRE_MP_M1
+    private void SetWinEstimate(bool enabled)
+    {
+        if (SpireMentorModConfig.AiTeamWin == enabled) return;
+        SpireMentorModConfig.AiTeamWin = enabled;
+        SpireMentorModConfig.SaveSoon();
+        SimRuntime.NotifyChanged();
+        Refresh();
+    }
+
     private void OnSetupLauncherPressed()
     {
-        if (SimMpM1Runtime.IsLauncherInstalled)
+        if (SimMpM1Runtime.IsLauncherInstalled && SimMpM1Runtime.CanStart)
         {
-#if SPIRE_WORKSHOP
+            bool started = SimMpM1Runtime.TryAutoWakeLauncher("toolbar_start_button", force: true);
             SimMpM1Runtime.PollMainMenuConnection();
-            SetNote(SimMpM1Runtime.StartHint);
-#else
-            if (SimMpM1Runtime.TryAutoWakeLauncher("toolbar_start_button", force: true))
-            {
-                string msg = L10n.T("Initializing local SpireCoop AI engine…");
-                SetNote(msg);
-                SimActionLog.Note(msg);
-            }
-#endif
+            SetNote(started ? L10n.T("Initializing local SpireCoop AI engine…")
+                : L10n.IsZh ? "启动失败，请重试或重新安装房主补丁。" : "Could not start AI. Retry or reinstall the host patch.");
             return;
         }
         CopyInstallerLink();
@@ -755,6 +772,11 @@ internal sealed class SimToolbar
         _builtLang = lang;
         SetText(_modeCaption, L10n.T("Mode  F8"));
         SetText(_viewCaption, L10n.T("View"));
+#if SPIRE_MP_M1
+        SetText(_winCaption, L10n.IsZh ? "AI 胜率" : "Win %");
+        SetText(_winOff, L10n.IsZh ? "关" : "Off");
+        SetText(_winOn, L10n.IsZh ? "开" : "On");
+#endif
         SetText(_decisionCaption, L10n.T("This decision"));
         SetText(_autoplayCaption, L10n.T("Autoplay"));
         SetText(_speedCaption, L10n.T("Speed"));
@@ -919,7 +941,8 @@ internal sealed class SimToolbar
 
     private void SetHint(string? hint)
     {
-        _hint = hint ?? "";
+        // The toolbar can be built before the game initializes its language.
+        _hint = hint == null ? "" : L10n.T(hint);
         RefreshNotes();
         Layout();
     }
@@ -1057,13 +1080,9 @@ internal sealed class SimToolbar
                     SetDisabled(_setupLauncher, true);
                     Lit(_setupLauncher!, SpireCoopTheme.Amber);
                 }
-                else if (SimMpM1Runtime.IsLauncherInstalled)
+                else if (SimMpM1Runtime.IsLauncherInstalled && SimMpM1Runtime.CanStart)
                 {
-#if SPIRE_WORKSHOP
-                    SetText(_setupLauncher!, L10n.T("Reconnect AI"));
-#else
-                    SetText(_setupLauncher!, L10n.T("▶ Start AI Engine"));
-#endif
+                    SetText(_setupLauncher!, L10n.IsZh ? "▶ 启动 AI" : "▶ Start AI");
                     SetDisabled(_setupLauncher, false);
                     Lit(_setupLauncher!, SpireCoopTheme.Cyan);
                 }
@@ -1130,6 +1149,17 @@ internal sealed class SimToolbar
         bool isMp = MpTeamView.IsMultiplayer;
         SetVisible(_viewCaption, isMp);
         SetVisible(_viewRow, isMp);
+#if SPIRE_MP_M1
+        bool showWinChoice = isMp && SimMpM1Runtime.Enabled && !SimActions.HostSyncOnly;
+        SetVisible(_winCaption, showWinChoice);
+        SetVisible(_winRow, showWinChoice);
+        if (showWinChoice)
+        {
+            bool enabled = SpireMentorModConfig.AiTeamWin;
+            Lit(_winOff, enabled ? null : SpireCoopTheme.Gold);
+            Lit(_winOn, enabled ? SpireCoopTheme.Gold : null);
+        }
+#endif
         if (isMp)
         {
             bool hasAi = MpTeamView.HasAiPartners;
