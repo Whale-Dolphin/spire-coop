@@ -1,7 +1,7 @@
 [h1]SpireCoop — 《杀戮尖塔2》单人 + 多人合作 AI 队友与全队概率教练[/h1]
 
 [h2]AI 胜率预测（默认关闭）[/h2]
-更新到 v0.1.4 后，在 Mod 设置的 HUD 区域或局内 SpireCoop → 设置勾选「AI 胜率预测（多人）」。下次本机多人决策才加载模型，右上角显示整局团队通关概率。CPU 后台最多每两秒估算一次，关闭后停止。模型训练使用四人局，其他人数仅供参考。只接收房主建议的好友无需安装本机 AI，也不会显示此预测。
+右上角展开 SpireCoop → AI 胜率 → 开。胜率沿用 Step 112 cal4，未针对 WC580 重新校准。下次本机多人决策才加载模型，右上角显示整局团队通关概率。CPU 后台最多每两秒估算一次，关闭后停止。模型训练使用四人局，其他人数仅供参考。只接收房主建议的好友无需安装本机 AI，也不会显示此预测。
 
 [h2]Windows 显卡和出牌速度[/h2]
 默认使用 DirectML，无需 CUDA。建议 RTX 2060 级或以上独显搭配较新的 CPU，这是估计的起点。支持 DX12 的 GTX 10/16、RTX、AMD Radeon 和 Intel 显卡都可尝试。没有可用的 DX12 设备、驱动不兼容或 GPU 启动失败时使用 CPU，老电脑可能明显卡顿。Apple Silicon 默认用 CPU。
@@ -34,10 +34,12 @@
 [*] [b]必须前置 Mod[/b]：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127]BaseLib[/url]（Alchyr，>= 3.4.7）
 [*] [b]联机好友（仅看实时概率）[/b]：只需在创意工坊订阅 BaseLib + SpireCoop 即可，零配置即用。
 [*] [b]房主 / 1 人带 AI 队友（零 PowerShell、免装 Python、支持 GPU 加速与自动初始化）[/b]：
-    — 首次进游戏[b]主菜单[/b]会自动弹出引导卡片，点「下载一键安装脚本」直接打开浏览器下载轻量脚本包（[url=https://github.com/Whale-Dolphin/spire-coop/releases/latest]GitHub Releases[/url]）；
-    — 解压[b]双击[/b] Install-SpireCoop.bat（Win，内置 DirectML 全卡 GPU 加速，支持 N 卡/A 卡/核显）或 Install-SpireCoop.command（macOS）自动完成一次性安装；
-    — 之后每次游玩无需手动开任何启动器，直接进大厅点「添加 AI 队友」或开「AI 代打」即可自动唤醒初始化！
+    主菜单会按本机系统显示「复制 Windows 下载链接」或「复制 Mac 下载链接」。将链接粘贴到浏览器下载，或在此选择 [url=https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop-Windows-x64.zip]Windows x64[/url] / [url=https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop-Mac-arm64.zip]Mac Apple Silicon[/url]。
+    解压后运行 Install-SpireCoop.bat（Windows）或 Install-SpireCoop.command（Mac）。重启游戏并启用独立的 SpireCoop Host 补丁，即可在游戏内启动 AI。
 [/list]
+
+[h2]可选的对局数据共享[/h2]
+默认不上传。同意后，单人带 AI 的新完局会上传版本、阵容、难度、胜负、种子、牌序、战斗状态、操作及模型预测，用于社区统计和改进 AI。未完局不上传。数据在 spirecoop.yf-cheng.com 保留 90 天。可在 Mod 设置 → 对局数据共享选择「不同意」停止共享并请求删除。
 
 [h2]使用的开源项目与致谢[/h2]
 本项目严格遵守各上游开源协议，特此详细致谢：

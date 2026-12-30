@@ -97,7 +97,11 @@ def fetch_remote_manifest(
     try:
         with fetcher(manifest_url, timeout=timeout) as resp:
             data = json.load(resp)
-        return data if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        if sys.platform == "darwin" and "mac_app_url" in data:
+            data.update(app_url=data["mac_app_url"], app_sha256=data["mac_app_sha256"])
+        return data
     except Exception:
         return None
 
@@ -690,6 +694,8 @@ def main(argv: list[str] | None = None) -> int:
     idle_s = args.idle_exit_s if args.idle_exit_s is not None else (300.0 if args.auto_wake else 0.0)
     if idle_s > 0.0:
         serve_argv.extend(["--idle-exit-s", str(idle_s)])
+        if args.auto_wake and sys.platform == "win32" and args.idle_exit_s is None:
+            serve_argv.extend(["--disconnect-exit-s", "5"])
     return serve(serve_argv, on_listening=_signal_startup)
 
 

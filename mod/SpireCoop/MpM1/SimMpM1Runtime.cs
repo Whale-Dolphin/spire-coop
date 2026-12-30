@@ -268,8 +268,35 @@ internal static class SimMpM1Runtime
     public static bool TriggerPartnerGo() => _controller?.TriggerPartnerGo() ?? false;
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
-    public const string WorkshopInstallerUrl =
-        "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop.zip";
+    private const string InstallerRoot = ReleasesUrl + "/download/v0.1.5/";
+    private static string HostPlatform => Godot.OS.GetName() switch
+    {
+        "Windows" => "Windows",
+        "macOS" when System.Runtime.InteropServices.RuntimeInformation.OSArchitecture ==
+            System.Runtime.InteropServices.Architecture.Arm64 => "Mac",
+        _ => ""
+    };
+    public static string WorkshopInstallerUrl => HostPlatform switch
+    {
+        "Windows" => InstallerRoot + "SpireCoop-Workshop-Windows-x64.zip",
+        "Mac" => InstallerRoot + "SpireCoop-Workshop-Mac-arm64.zip",
+        _ => ReleasesUrl + "/tag/v0.1.5"
+    };
+    public static string DownloadLabel => HostPlatform.Length == 0
+        ? (L10n.IsZh ? "复制发布页链接" : "Copy release link")
+        : (L10n.IsZh ? $"复制 {HostPlatform} 下载链接" : $"Copy {HostPlatform} link");
+    public static string SetupHint
+    {
+        get
+        {
+            if (HostPlatform.Length == 0)
+                return L10n.IsZh ? "好友可直接查看提示。房主安装包支持 Windows x64 和 Apple Silicon Mac。"
+                    : "Guests can view advice. Host installers support Windows x64 and Apple Silicon Macs.";
+            string file = HostPlatform == "Windows" ? "Install-SpireCoop.bat" : "Install-SpireCoop.command";
+            return L10n.IsZh ? $"加入好友的房间可直接看提示。房主请复制链接下载，解压后双击 {file}，重启游戏并启用 SpireCoop Host。"
+                : $"Guests can view advice. Hosts can copy the link, extract the ZIP, run {file}, restart the game and enable SpireCoop Host.";
+        }
+    }
 
     // The Steam overlay can prompt for an empty filename on ZIP links.
     // Only write to the clipboard in response to an explicit button press.
@@ -292,7 +319,9 @@ internal static class SimMpM1Runtime
     }
 
     public static string LinkCopiedHint =>
-        L10n.T("Link copied. Paste it into your browser to download the ZIP.");
+        HostPlatform.Length == 0 ? (L10n.IsZh ? "已复制发布页链接。" : "Release link copied.") :
+        L10n.IsZh ? $"已复制 {HostPlatform} 工坊助手链接，请粘贴到浏览器下载。"
+            : $"{HostPlatform} helper link copied. Paste it into your browser to download.";
 
     public static bool CanStart =>
 #if SPIRE_WORKSHOP
@@ -409,7 +438,7 @@ internal static class SimMpM1Runtime
                 return L10n.F(
                     "SpireCoop Launcher version mismatch ({0}). Restart the Launcher to auto-update, or download the latest release: {1}",
                     LastConnectError,
-                    ReleasesUrl);
+                    WorkshopInstallerUrl);
             }
             if (IsLauncherInstalled)
             {

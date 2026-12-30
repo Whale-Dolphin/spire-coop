@@ -460,3 +460,26 @@ def test_mod_installer_workshop_precedence_updates_and_zipslip(tmp_path):
         == "workshop"
     )
     assert any("Both Steam Workshop" in line for line in logs)
+
+
+@pytest.mark.parametrize("platform,expected", [("win32", "Windows-x64"), ("darwin", "Mac-arm64")])
+def test_platform_update_url(monkeypatch, platform, expected):
+    import io
+    config = json.loads((Path(__file__).resolve().parents[2] / "configs/release.json").read_bytes())
+    monkeypatch.setattr(sys, "platform", platform)
+    remote = launcher.fetch_remote_manifest("manifest", fetcher=lambda *a, **kw: io.BytesIO(json.dumps(config).encode()))
+    key = "mac_app" if platform == "darwin" else "app"
+    assert remote["app_url"].endswith(f"/SpireCoop-Workshop-{expected}.zip")
+    assert remote["app_sha256"] == config[key + "_sha256"]
+    assert config["mac_app_sha256"] != config["app_sha256"]
+
+
+def test_auto_wake_keeps_initial_grace_and_shortens_idle_after_handshake():
+    from spire_coop.mod_bridge.server import MultiplayerInferenceServer
+    server = object.__new__(MultiplayerInferenceServer)
+    server._had_client = False
+    assert server.idle_limit(300, 5) == 300
+    server._had_client = True
+    assert server.idle_limit(300, 5) == 5
+    assert server.idle_limit(300, 0) == 300
+    assert server.idle_limit(3, 5) == 3

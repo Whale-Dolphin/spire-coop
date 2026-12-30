@@ -211,7 +211,7 @@ if (-not $PythonExe) {
         $UvExe = $localUv
     }
     if (-not (Test-Path $UvExe)) {
-        throw "Failed to install uv. Please download SpireCoop-Full.zip from GitHub Releases."
+        throw "Failed to install uv. Please download SpireCoop-Full-Windows-x64.zip from GitHub Releases."
     }
     Write-Host "[SpireCoop] Creating isolated Python 3.12 runtime in $VenvDir (one-time)..." -ForegroundColor Cyan
     & $UvExe venv $VenvDir --python 3.12 --clear
@@ -253,9 +253,8 @@ if ($BundledApp) {
     $AppZip = Join-Path $Root "spirecoop-app.zip"
     $AppUrl = $Manifest.app_url
     $AppSha = $Manifest.app_sha256
-    if (-not $AppUrl) {
-        $AppUrl = "https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Launcher.zip"
-        $AppSha = ""
+    if (-not $AppUrl -or $AppSha -notmatch '^[0-9a-f]{64}$') {
+        throw "Missing verified Windows installer. Download SpireCoop-Workshop-Windows-x64.zip from Releases."
     }
     Download-Verified -Url $AppUrl -ExpectedSha $AppSha -DestPath $AppZip
     $AppStage = Join-Path $Root "app_staging"

@@ -288,8 +288,7 @@ internal sealed class SimMainMenuSetupCard
         _body.AddChild(SpireCoopTheme.MakeDivider());
 
         Label desc = SimUiKit.SmallLabel(
-            L10n.IsZh ? "加入好友的房间可直接看提示。房主请复制链接下载，解压后运行 Install-SpireCoop.bat（Mac 用 .command），重启游戏并启用 SpireCoop Host。" :
-            "Guests can view host advice now. Hosts: download and extract the ZIP, run Install-SpireCoop.bat (.command on Mac), restart and enable SpireCoop Host.",
+            SimMpM1Runtime.SetupHint,
             SpireCoopTheme.TextPrimary, 13);
         desc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         desc.CustomMinimumSize = new Vector2(CardWidth - 28f, 0f);
@@ -322,7 +321,7 @@ internal sealed class SimMainMenuSetupCard
         var actions = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         actions.AddThemeConstantOverride("separation", 8);
 
-        Button copyBtn = SimUiKit.MakeButton(L10n.T("Copy download link"), "", () =>
+        Button copyBtn = SimUiKit.MakeButton(SimMpM1Runtime.DownloadLabel, "", () =>
         {
             _linkCopied = SimMpM1Runtime.TryCopyInstallerLink();
             Refresh();

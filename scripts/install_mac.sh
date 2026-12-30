@@ -143,11 +143,11 @@ if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/app/spirecoop_launcher.py" ]]; the
     cp -a "${BUNDLE_DIR}/app" "${APP_DIR}"
     cp "${MANIFEST_FILE}" "${APP_DIR}/manifest.json"
 else
-    APP_URL="$(read_manifest app_url)"
-    APP_SHA="$(read_manifest app_sha256)"
-    if [[ -z "${APP_URL}" ]]; then
-        APP_URL="https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Launcher.zip"
-        APP_SHA=""
+    APP_URL="$(read_manifest mac_app_url)"
+    APP_SHA="$(read_manifest mac_app_sha256)"
+    if [[ -z "$APP_URL" || ! "$APP_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "[SpireCoop] Missing verified Mac installer. Download SpireCoop-Workshop-Mac-arm64.zip from Releases." >&2
+        exit 1
     fi
     APP_ZIP="${TMP_DIR}/spirecoop-app.zip"
     echo "[SpireCoop] Downloading Launcher app bundle..."

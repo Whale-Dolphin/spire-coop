@@ -26,18 +26,18 @@
 
 ### 房主或想添加 AI 队友的玩家
 
-先订阅 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 3.4.7 或更高版本。以下两个包只需下载一个。
+先订阅 [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 3.4.7 或更高版本。按系统和安装方式选一个包即可。
 
-| 你的情况 | 下载 | 包含内容 |
+| 安装方式 | Windows x64 | Mac Apple Silicon |
 |---|---|---|
-| 还没有 SpireCoop | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Mod、WC580 权重、启动器和两个平台的运行环境 |
-| 已在创意工坊订阅 [SpireCoop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | 内含胜率模型，联网安装运行环境并校验下载的策略权重。Mod 由 Steam 管理 |
+| 手动安装，含本机运行环境与两个模型 | [Full 516 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Mac-arm64.zip) |
+| 已订阅 [SpireCoop 工坊版](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)，另下载 WC580 和依赖 | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Mac-arm64.zip) |
 
 1. 完整解压 ZIP。Windows x64 双击 **`Install-SpireCoop.bat`**，Apple Silicon Mac 双击 **`Install-SpireCoop.command`**。不要直接在压缩包内运行。
-2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制下载链接」，粘贴到浏览器地址栏下载工坊助手。安装时可保持游戏开启。
+2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制 Windows 下载链接」或「复制 Mac 下载链接」，粘贴到浏览器地址栏下载工坊助手。安装时可保持游戏开启。
 3. 进入主菜单，等待导出词表和 AI 就绪。已订阅工坊的房主请在安装后重启游戏，启用独立的 **SpireCoop Host** 补丁。房主可在主菜单或右上角点击**启动 AI**，添加 AI 队友时也会自动唤醒。好友只需订阅工坊主体和 BaseLib。Windows 支持 DirectML，设备不可用时可使用 CPU。
 
-Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件夹，AI 会在后台运行。游戏断开且空闲 5 分钟后，服务会自动退出。
+Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件夹，AI 会在后台运行。Windows 自动唤醒的服务首次连接前可等待 5 分钟，游戏断开约 5 秒后自动退出。
 
 旧版启动器用户请手动安装一次对应的新版包。启动器从仓库的 `configs/release.json` 读取更新信息。策略已更新为 WC580，胜率仍由 Step 112 cal4 估算，未针对新策略重新校准。
 
@@ -47,7 +47,7 @@ Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件
 
 ### AI 胜率预测（默认关闭）
 
-在联机对局右上角展开 **SpireCoop → AI 胜率 → 开**，或在「面板 → 设置」勾选 **AI 胜率预测（多人）**。下一次本机多人决策时才加载模型，右上角显示整局团队通关概率。关闭后立即隐藏并停止发起预测。两种 ZIP 都含 Step 112 cal4，工坊订阅本身不含权重。
+在联机对局右上角展开 **SpireCoop → AI 胜率 → 开**，或在「面板 → 设置」勾选 **AI 胜率预测（多人）**。下一次本机多人决策时才加载模型，右上角显示整局团队通关概率。关闭后立即隐藏并停止发起预测。所有安装包都含 Step 112 cal4，工坊订阅本身不含权重。
 
 预测在 CPU 后台运行，最多每两秒更新一次，超过 30 秒没有新结果就隐藏。只接收房主建议的好友无需安装推理环境，也不会收到该数字。模型训练配置为四人，其他人数的结果仅供参考。推荐动作的百分比另计。
 

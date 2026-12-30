@@ -28,14 +28,14 @@ Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=37
 
 Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127) 3.4.7 or later. Download **one** package.
 
-| Your installation | Download | What it does |
+| Installation | Windows x64 | Mac Apple Silicon |
 |---|---|---|
-| No SpireCoop yet | [SpireCoop-Full.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full.zip) | Includes the Mod, WC580 weights, launcher and both runtimes |
-| Subscribed to [SpireCoop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) on Steam Workshop | [SpireCoop-Workshop.zip](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop.zip) | Includes the critic and downloads the policy and runtime. Steam manages the Mod |
+| Manual install with both models and your platform’s runtime | [Full 516 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Mac-arm64.zip) |
+| [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) host, setup downloads WC580 and dependencies | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Mac-arm64.zip) |
 
 Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts should restart the game and enable the separate **SpireCoop Host** add-on after installation. Click **Start AI** on the main menu or toolbar, or add an AI teammate to start automatically. Guests only need BaseLib and the Workshop mod.
 
-On Windows, the installer closes automatically on success. You can then delete the extracted folder. The AI runs in the background and exits after five idle minutes without a game connection.
+On Windows, the installer closes automatically on success. You can then delete the extracted folder. On Windows the auto-started AI waits up to five minutes for the first connection and exits about five seconds after the game disconnects.
 
 Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and verifies the WC580 policy. The optional Step 112 cal4 estimate has not been recalibrated for WC580.
 
@@ -45,7 +45,7 @@ Uploads are off by default. With your agreement, newly started and completed run
 
 ### AI team win estimate (off by default)
 
-During co-op, open **SpireCoop → Win % → On** or enable **AI team win estimate (multiplayer)** under Panels → Settings. The next local co-op decision loads the model. The top-right badge estimates the team's chance of winning the entire run. Switching it off hides the number and stops new predictions. Both ZIPs include the Step 112 cal4 critic. The Workshop subscription alone contains no weights.
+During co-op, open **SpireCoop → Win % → On** or enable **AI team win estimate (multiplayer)** under Panels → Settings. The next local co-op decision loads the model. The top-right badge estimates the team's chance of winning the entire run. Switching it off hides the number and stops new predictions. All four packages include the Step 112 cal4 critic. The Workshop subscription alone contains no weights.
 
 Estimates run on the CPU in the background at most once every two seconds and expire after 30 seconds. Guests who only receive host advice need no AI runtime and do not receive this estimate. The training configuration used four seats. Treat other party sizes as experimental. Action probabilities are separate.
 

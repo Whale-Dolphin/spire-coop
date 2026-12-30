@@ -162,6 +162,13 @@ class MultiplayerInferenceServer:
             return 0
         return int(self._server.sockets[0].getsockname()[1])
 
+    def idle_limit(self, initial: float, after_disconnect: float) -> float:
+        # An auto-woken server can keep Steam tracking the game after it exits.
+        # A port probe must not shorten the initial installation grace period.
+        if self._had_client and after_disconnect > 0:
+            return min(initial, after_disconnect)
+        return initial
+
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._handle_client, self._host, self._port)
 
@@ -560,6 +567,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=20.0,
         help="Seconds partners wait for humans to vote first on map/shared-event/treasure (0 = never wait)",
     )
+    ap.add_argument("--disconnect-exit-s", type=float, default=0.0, help="Shorter idle limit after a successful game handshake")
     ap.add_argument("--quiet", action="store_true", help="Do not log HELLO / assist / defer / wait decisions")
     ap.add_argument("--dummy", action="store_true", help="Run with game-free DummyPolicyBackend for smoke testing")
     ap.add_argument(
@@ -651,10 +659,11 @@ def main(argv: list[str] | None = None, *, on_listening: Callable[[], None] | No
                 await asyncio.Event().wait()
             else:
                 while True:
-                    await asyncio.sleep(5.0)
-                    if server._active_clients == 0 and (server._clock() - server._last_activity_ts) >= idle_s:
+                    await asyncio.sleep(1.0 if args.disconnect_exit_s > 0 else 5.0)
+                    limit = server.idle_limit(idle_s, args.disconnect_exit_s)
+                    if server._active_clients == 0 and (server._clock() - server._last_activity_ts) >= limit:
                         print(
-                            f"[spire-coop-mod-server] Idle for {idle_s:.0f}s with no game connected; exiting to free GPU VRAM.",
+                            f"[spire-coop-mod-server] Idle for {limit:.0f}s with no game connected; exiting to free GPU VRAM.",
                             flush=True,
                         )
                         break
