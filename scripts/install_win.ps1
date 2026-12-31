@@ -23,6 +23,7 @@ param(
     [switch]$Cuda,
     [switch]$Cpu,
     [switch]$NoShortcut,
+    [switch]$NoProtocol,
     [switch]$NoStart,
     [string]$BundleDir = "",
     [string]$GameDir = "",
@@ -67,7 +68,7 @@ function Write-InstalledMarker([string]$Version, [string]$PythonPath, [string]$D
     $markerPath = Join-Path $Root "installed.json"
     $obj = [ordered]@{
         schema = 1
-        version = if ($Version) { $Version } else { "0.1.5" }
+        version = if ($Version) { $Version } else { "0.1.6" }
         port = 19042
         device_hint = $DeviceHint
         protocol_registered = $ProtocolOk
@@ -111,6 +112,10 @@ $BundledRuntime = if ($BundleDir -and (Test-Path (Join-Path $BundleDir "runtime\
 $BundledApp = if ($BundleDir -and (Test-Path (Join-Path $BundleDir "app\spirecoop_launcher.py"))) { Join-Path $BundleDir "app" } else { "" }
 $BundledModels = if ($BundleDir -and (Test-Path (Join-Path $BundleDir "models"))) { Join-Path $BundleDir "models" } else { "" }
 
+if ($BundleDir -and (!$BundledApp -or !(Test-Path -LiteralPath (Join-Path $BundledApp "manifest.json")))) {
+    throw "Extract the entire ZIP before running the installer."
+}
+
 # Keep each package paired with its own model and launcher on first run.
 if ($BundledApp -and (Test-Path (Join-Path $BundledApp "manifest.json"))) {
     $Manifest = Get-Content (Join-Path $BundledApp "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -118,6 +123,11 @@ if ($BundledApp -and (Test-Path (Join-Path $BundledApp "manifest.json"))) {
     $Manifest = Invoke-RestMethod -Uri $ManifestUrl -TimeoutSec 30 -UseBasicParsing
 }
 if ($Manifest.sha256 -notmatch '^[0-9a-f]{64}$') { throw "Missing model SHA-256" }
+
+if ($BundleDir) {
+    . (Join-Path $BundleDir "install_offline.ps1")
+    return
+}
 
 # 2. Layer 2: Portable GPU Runtime (DirectML DX12 GPU by default ~230 MB; -Cuda for full PyTorch CUDA 12.8; -Cpu for CPU-only)
 $UseCuda = [bool]$Cuda

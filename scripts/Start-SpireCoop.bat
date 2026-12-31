@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableDelayedExpansion
+setlocal DisableDelayedExpansion
 set "PYTHONHOME="
 set "PYTHONPATH="
 set "PYTHONUTF8=1"
@@ -10,15 +10,16 @@ set "SCRIPT_DIR=%~dp0"
 set "APPDATA_ROOT=%LOCALAPPDATA%\SpireCoop"
 
 set "PY="
-if exist "%APPDATA_ROOT%\venv\Scripts\python.exe" set "PY=%APPDATA_ROOT%\venv\Scripts\python.exe"
 if not defined PY if exist "%SCRIPT_DIR%runtime\python.exe" set "PY=%SCRIPT_DIR%runtime\python.exe"
 if not defined PY if exist "%SCRIPT_DIR%runtime\Scripts\python.exe" set "PY=%SCRIPT_DIR%runtime\Scripts\python.exe"
 if not defined PY if exist "%APPDATA_ROOT%\runtime\python.exe" set "PY=%APPDATA_ROOT%\runtime\python.exe"
 if not defined PY if exist "%APPDATA_ROOT%\runtime\Scripts\python.exe" set "PY=%APPDATA_ROOT%\runtime\Scripts\python.exe"
 
+if not defined PY if exist "%APPDATA_ROOT%\venv\Scripts\python.exe" set "PY=%APPDATA_ROOT%\venv\Scripts\python.exe"
+
 if not defined PY (
     where python >nul 2>&1
-    if !errorlevel! equ 0 set "PY=python"
+    if not errorlevel 1 set "PY=python"
 )
 
 if not defined PY (

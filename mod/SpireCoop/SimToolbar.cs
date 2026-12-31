@@ -1076,13 +1076,15 @@ internal sealed class SimToolbar
             {
                 if (SimMpM1Runtime.IsAutoWakePending)
                 {
-                    SetText(_setupLauncher!, L10n.T("◐ Initializing AI…"));
+                    SetText(_setupLauncher!, "◐ " + SimMpM1Runtime.StartupLabel);
                     SetDisabled(_setupLauncher, true);
                     Lit(_setupLauncher!, SpireCoopTheme.Amber);
                 }
                 else if (SimMpM1Runtime.IsLauncherInstalled && SimMpM1Runtime.CanStart)
                 {
-                    SetText(_setupLauncher!, L10n.IsZh ? "▶ 启动 AI" : "▶ Start AI");
+                    SetText(_setupLauncher!, SimMpM1Runtime.StartupPhase == "failed"
+                        ? (L10n.IsZh ? "重试启动 AI" : "Retry AI")
+                        : (L10n.IsZh ? "▶ 启动 AI" : "▶ Start AI"));
                     SetDisabled(_setupLauncher, false);
                     Lit(_setupLauncher!, SpireCoopTheme.Cyan);
                 }

@@ -394,7 +394,7 @@ def write_installed_marker(
         protocol_registered = bool(existing.get("protocol_registered", False))
     payload = {
         "schema": 1,
-        "version": version or str(existing.get("version") or "0.1.5"),
+        "version": version or str(existing.get("version") or "0.1.6"),
         "port": int(port),
         "device_hint": device_hint,
         "protocol_registered": bool(protocol_registered),
@@ -458,6 +458,46 @@ def _load_local_manifest(path: Path) -> dict[str, Any]:
     return {}
 
 
+def _phase(value: str) -> None:
+    # The game reads a short, fixed vocabulary, never a command or a log.
+    path = app_data_root() / "startup.txt"
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        tmp.write_text(value, encoding="ascii")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _waiting() -> None:
+    _phase("tables")
+    _signal_startup()
+
+
+def _listening() -> None:
+    _phase("listening")
+    _signal_startup()
+
+
+def _claim_start(port: int):
+    # The OS releases this lock on normal exit and crashes, even before bind().
+    root = app_data_root()
+    root.mkdir(parents=True, exist_ok=True)
+    lock = (root / f"startup-{port}.lock").open("a+b")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lock
+    except OSError:
+        lock.close()
+        return None
+
+
 def _signal_startup() -> None:
     """Release the installer once we are waiting for the game or accepting clients."""
     marker = os.environ.pop("SPIRECOOP_STARTUP_MARKER", "")
@@ -475,15 +515,21 @@ def _start_background(argv: list[str]) -> int:
     args = [arg for arg in argv if arg != "--background"]
     if "--auto-wake" not in args:
         args.append("--auto-wake")  # Single instance and five-minute idle exit.
+    if log.is_file() and log.stat().st_size > 1024 * 1024:
+        try:
+            os.replace(log, log.with_suffix(".previous.log"))
+        except OSError:
+            pass
     with tempfile.TemporaryDirectory(dir=root) as startup:
         marker = Path(startup) / "ready"
         # Never inherit the extracted ZIP's working directory, console or streams.
-        with log.open("wb") as output:
+        with log.open("ab") as output:
             child = subprocess.Popen(
                 [sys.executable, "-u", str(Path(__file__).resolve()), *args],
                 cwd=root,
                 env={**os.environ, "SPIRECOOP_STARTUP_MARKER": str(marker)},
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                start_new_session=sys.platform == "darwin",
                 stdin=subprocess.DEVNULL,
                 stdout=output,
                 stderr=subprocess.STDOUT,
@@ -540,15 +586,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.install_host:
         from spire_coop.mod_bridge.mod_installer import install_host_addon
-        install_host_addon(HERE, _load_local_manifest(args.manifest), args.game_dir)
+        if not install_host_addon(HERE, _load_local_manifest(args.manifest), args.game_dir) and not args.install_mod:
+            parser.error("Workshop Mod not found. Finish the Steam download and retry.")
         raw_argv.remove("--install-host")
 
     if (args.auto_wake or args.background) and _is_port_listening(args.port):
         print(f"[SpireCoop] Local AI server already listening on 127.0.0.1:{args.port}.", flush=True)
         return 0
     if args.background:
-        if sys.platform != "win32":
-            parser.error("--background is only supported on Windows")
+        if sys.platform not in ("win32", "darwin"):
+            parser.error("--background requires Windows or macOS")
         return _start_background(raw_argv)
 
     local_manifest = _load_local_manifest(args.manifest)
@@ -579,12 +626,33 @@ def main(argv: list[str] | None = None) -> int:
             if not _needs_app_update(local_manifest, remote):
                 manifest.update(remote)
 
+    if args.auto_wake:
+        lock = _claim_start(args.port)
+        if lock is None:
+            print("[SpireCoop] Startup already in progress.", flush=True)
+            return 0
+        with lock:
+            _phase("starting")
+            try:
+                result = _run_service(args, manifest, local_manifest)
+            except BaseException:
+                _phase("failed")
+                raise
+            _phase("stopped")
+            return result
+    return _run_service(args, manifest, local_manifest)
+
+
+def _run_service(args, manifest, local_manifest):
+    def usage_error(message):
+        raise SystemExit(message)
+
     app_ver = str(manifest.get("app_version") or manifest.get("version") or "").strip()
     if app_ver:
         os.environ["SPIRECOOP_APP_VERSION"] = app_ver
 
     try:
-        write_installed_marker(version=app_ver or "0.1.5", port=args.port, device_hint=args.device)
+        write_installed_marker(version=app_ver or "0.1.6", port=args.port, device_hint=args.device)
     except Exception:
         pass
 
@@ -611,7 +679,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.checkpoint:
         model = args.checkpoint.expanduser()
         if not model.is_file():
-            parser.error(f"Missing local checkpoint: {model}")
+            usage_error(f"Missing local checkpoint: {model}")
         if args.sha256:
             verify(model, args.sha256.lower())
     else:
@@ -623,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
                 manifest = json.load(stream)
             manifest["url"] = base + "/" + MODEL
         if "sha256" not in manifest:
-            parser.error("This build requires a local --checkpoint (or manifest.json with model sha256/url)")
+            usage_error("This build requires a local --checkpoint (or manifest.json with model sha256/url)")
         cache = model_cache()
         model = resolve_model(manifest, cache, args.offline)
         pruned = prune_old_models(cache, str(manifest["sha256"]), keep_extra=1)
@@ -658,22 +726,24 @@ def main(argv: list[str] | None = None) -> int:
         seed_path,
         timeout_s=args.wait_vocab_s,
         wait_when_missing=args.wait_vocab_s > 0,
-        on_waiting=_signal_startup,
+        on_waiting=_waiting,
     )
     if not vocab_ok:
         if vocab_reason == "missing":
-            parser.error(
+            usage_error(
                 f"vocab_seed.json is ready in {vocab_dir}, waiting for vocab.json / catalog.json.\n"
                 "Launch Slay the Spire 2 once with the SpireCoop mod enabled (to the main menu) — "
                 "SpireCoop.dll will automatically export aligned vocab.json and catalog.json into that folder, "
                 "then re-run this launcher."
             )
-        parser.error(
+        usage_error(
             f"vocab.json in {vocab_dir} is not aligned with this checkpoint ({vocab_reason}).\n"
             "vocab_seed.json has been written — start (or restart) Slay the Spire 2 once to the main menu "
             "so SpireCoop.dll automatically re-exports aligned vocab.json and catalog.json, then re-run this launcher."
         )
 
+    if args.auto_wake:
+        _phase("model")
     _warn_if_nvidia_cpu_torch()
 
     from spire_coop.mod_bridge.server import main as serve
@@ -696,7 +766,7 @@ def main(argv: list[str] | None = None) -> int:
         serve_argv.extend(["--idle-exit-s", str(idle_s)])
         if args.auto_wake and sys.platform == "win32" and args.idle_exit_s is None:
             serve_argv.extend(["--disconnect-exit-s", "5"])
-    return serve(serve_argv, on_listening=_signal_startup)
+    return serve(serve_argv, on_listening=_listening)
 
 
 if __name__ == "__main__":

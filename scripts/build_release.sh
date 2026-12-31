@@ -10,7 +10,7 @@ root = Path(sys.argv[1])
 parser = argparse.ArgumentParser()
 for option in ("dll", "manifest", "conf-template", "out-dir", "checkpoint", "vocab-json"):
     parser.add_argument("--" + option, type=Path, required=option not in ("checkpoint", "vocab-json"))
-parser.add_argument("--version", default="0.1.5")
+parser.add_argument("--version", default="0.1.6")
 parser.add_argument("--min-mod-version", default="0.1.0")
 args = parser.parse_args(sys.argv[2:])
 ver = args.version
@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory(dir=out) as staging:
 app_stage = out / "_app_stage"
 app_stage.mkdir()
 shutil.copy2(root / "scripts/spirecoop_launcher.py", app_stage)
+shutil.copy2(root / 'scripts/bundle_setup.py', app_stage)
 for name in ("LICENSE", "NOTICE", "README.md", "README.zh-CN.md", "pyproject.toml"):
     if (root / name).is_file():
         shutil.copy2(root / name, app_stage)

@@ -8,7 +8,7 @@
 
 - **Unified Solo Base (`SpireToE2EStudent`, 70.6M params)**: native SpireHost tokenization + 6-layer SwiGLU Transformer covering all 6 characters (`IRONCLAD`, `SILENT`, `DEFECT`, `REGENT`, `NECROBINDER`, `FOOL`).
 - **Multiplayer Cooperative Models (`Global B2` & `M1/M2`)**: supports both single-frame team-wide **Global B2 (`team_global_b2/1`)** with native combat `WAIT` and ego-frame **M1/M2 (`mp_spire_student/1`)**.
-- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.5)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click download link copying, automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights).
+- **Multiplayer Cooperative In-Game Mod (`mod/SpireCoop/`, v0.1.6)**: 2–4 player co-op & 1P+AI-teammates rooms, unified native HUD (`AI only` / `AI + me` / `Global` views, **left-click draggable with double-click/right-click reset**), built-in bilingual launcher guidance & one-click download link copying, automatic in-game `vocab.json` + `catalog.json` export (no `.NET 9 SDK` or external `SpireHost` needed), and **4-player Steam P2P live advice sync** via BaseLib (only the host runs the local inference server; subscribed friends need zero Python, zero GPU, and zero weights).
 - **Local Co-op Inference Server (`spire-coop-mod-server`)**: loopback TCP (`127.0.0.1:19042`) with `--device auto` (DirectML on Windows, CUDA first in CUDA-enabled environments, CPU on Mac) and **human-lead co-op assist** (AI partners wait for human players to vote first, follow human map/shared-event votes, and avoid claiming treasure relics already picked by teammates).
 
 > **Disclaimer**: *Slay the Spire 2* is copyright Mega Crit Games. This project is independent and **not affiliated with or endorsed by Mega Crit Games**. This repository contains **no game assets, no game binaries/DLLs, no `catalog.json`, and no trained model weights**.
@@ -30,10 +30,16 @@ Subscribe to [BaseLib](https://steamcommunity.com/sharedfiles/filedetails/?id=37
 
 | Installation | Windows x64 | Mac Apple Silicon |
 |---|---|---|
-| Manual install with both models and your platform’s runtime | [Full 516 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Mac-arm64.zip) |
-| [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) host, setup downloads WC580 and dependencies | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Mac-arm64.zip) |
+| Manual install with both models and your platform’s runtime | [Full 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Mac-arm64.zip) |
+| [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885) host with local AI | [Workshop 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Mac-arm64.zip) |
+
+[GitHub backup downloads](https://github.com/Whale-Dolphin/spire-coop/releases/tag/v0.1.6)
+
+Both ZIPs include your platform’s runtime, WC580 and the win model. Wait for Steam to finish downloading BaseLib and any subscribed mods, then close the game. The Workshop installer checks for the Steam copy. Full also supports installing a local Mod without a SpireCoop subscription. AI setup needs no additional downloads.
 
 Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 or **`Install-SpireCoop.command`** on Apple Silicon Macs. Enable BaseLib and SpireCoop in the game. Wait at the main menu for vocabulary export and AI setup. The GitHub build can wake the local server. Workshop hosts should restart the game and enable the separate **SpireCoop Host** add-on after installation. Click **Start AI** on the main menu or toolbar, or add an AI teammate to start automatically. Guests only need BaseLib and the Workshop mod.
+
+**Troubleshooting** · Rerun the installer to repair an interrupted installation. On the main menu select **Copy diagnostics** or double-click `Diagnose-SpireCoop.bat` (Windows) or `Diagnose-SpireCoop.command` (Mac) in the extracted folder. The report stays on your computer.
 
 On Windows, the installer closes automatically on success. You can then delete the extracted folder. On Windows the auto-started AI waits up to five minutes for the first connection and exits about five seconds after the game disconnects.
 

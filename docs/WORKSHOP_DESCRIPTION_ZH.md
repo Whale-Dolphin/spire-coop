@@ -34,7 +34,7 @@
 [*] [b]必须前置 Mod[/b]：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127]BaseLib[/url]（Alchyr，>= 3.4.7）
 [*] [b]联机好友（仅看实时概率）[/b]：只需在创意工坊订阅 BaseLib + SpireCoop 即可，零配置即用。
 [*] [b]房主 / 1 人带 AI 队友（零 PowerShell、免装 Python、支持 GPU 加速与自动初始化）[/b]：
-    主菜单会按本机系统显示「复制 Windows 下载链接」或「复制 Mac 下载链接」。将链接粘贴到浏览器下载，或在此选择 [url=https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop-Windows-x64.zip]Windows x64[/url] / [url=https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop-Mac-arm64.zip]Mac Apple Silicon[/url]。
+    GitHub 或官网提供的离线包包含对应系统的运行环境、WC580 和胜率模型。请先等 Steam 下载完毕。主菜单会按本机系统显示「复制 Windows 下载链接」或「复制 Mac 下载链接」。将链接粘贴到浏览器下载，或在此选择 [url=https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Windows-x64.zip]Windows x64[/url] / [url=https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Mac-arm64.zip]Mac Apple Silicon[/url]。
     解压后运行 Install-SpireCoop.bat（Windows）或 Install-SpireCoop.command（Mac）。重启游戏并启用独立的 SpireCoop Host 补丁，即可在游戏内启动 AI。
 [/list]
 

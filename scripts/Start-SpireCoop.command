@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APPDATA_ROOT="${HOME}/Library/Application Support/SpireCoop"
@@ -43,7 +45,8 @@ fi
 
 echo "[SpireCoop] Starting local multiplayer AI server (127.0.0.1:19042)..."
 set +e
-"${PY}" -u "${LAUNCHER}" "$@"
+cd "$APPDATA_ROOT"
+"${PY}" -u "${LAUNCHER}" --background "$@"
 RC=$?
 set -e
 if [[ ${RC} -ne 0 ]]; then

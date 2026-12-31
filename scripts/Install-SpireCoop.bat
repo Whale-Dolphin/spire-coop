@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableDelayedExpansion
+setlocal DisableDelayedExpansion
 set "PYTHONHOME="
 set "PYTHONPATH="
 chcp 65001 >nul 2>&1
@@ -17,8 +17,9 @@ echo.
 if exist "%LOCAL_PS1%" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCAL_PS1%" -BundleDir "%SCRIPT_DIR%" %*
 ) else (
-    echo [SpireCoop] Downloading latest Windows installer script...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1' -UseBasicParsing; & ([scriptblock]::Create($s)) -BundleDir '%SCRIPT_DIR%'"
+    echo Extract the entire ZIP, then double-click Install-SpireCoop.bat.
+    pause
+    exit /b 1
 )
 
 set "RC=%errorlevel%"

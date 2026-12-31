@@ -200,7 +200,7 @@ internal sealed class SimMainMenuSetupCard
         {
             _linkCopied = null;
         }
-        string stateKey = $"{L10n.Lang}|{connected}|{installed}|{waking}|{deviceLabel}|{_linkCopied}";
+        string stateKey = $"{L10n.Lang}|{connected}|{installed}|{waking}|{SimMpM1Runtime.StartupPhase}|{deviceLabel}|{_linkCopied}";
         if (stateKey != _renderedKey)
         {
             _renderedKey = stateKey;
@@ -215,6 +215,18 @@ internal sealed class SimMainMenuSetupCard
     }
 
 #if SPIRE_MP_M1
+    private static void AddDiagnostics(HBoxContainer row)
+    {
+        Button? diag = null;
+        diag = SimUiKit.MakeButton(L10n.IsZh ? "复制诊断" : "Copy diagnostics", "", () =>
+        {
+            if (diag != null)
+                diag.Text = SimMpM1Runtime.CopyDiagnostics()
+                    ? (L10n.IsZh ? "已复制" : "Copied") : (L10n.IsZh ? "复制失败" : "Copy failed");
+        });
+        row.AddChild(diag);
+    }
+
     private void RebuildContent(bool connected, bool installed, bool waking, string deviceLabel)
     {
         foreach (Node child in _body!.GetChildren())
@@ -234,6 +246,7 @@ internal sealed class SimMainMenuSetupCard
                 ? L10n.T("SpireCoop AI ready")
                 : L10n.F("SpireCoop AI ready · {0}", deviceLabel);
             row.AddChild(SimUiKit.SmallLabel(readyTxt, SpireCoopTheme.TextPrimary, 14));
+            AddDiagnostics(row);
             _body.AddChild(row);
             return;
         }
@@ -247,8 +260,8 @@ internal sealed class SimMainMenuSetupCard
             var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             row.AddThemeConstantOverride("separation", 8);
             row.AddChild(SimUiKit.SmallLabel(waking ? "◐" : "●", accent, 14));
-            string txt = waking
-                ? L10n.T("SpireCoop AI initializing…")
+            string txt = waking || SimMpM1Runtime.StartupPhase == "failed"
+                ? SimMpM1Runtime.StartupLabel
                 : L10n.T("SpireCoop AI installed · auto-starts in lobby");
             Label lbl = SimUiKit.SmallLabel(txt, SpireCoopTheme.TextPrimary, 14);
             lbl.VerticalAlignment = VerticalAlignment.Center;
@@ -267,6 +280,7 @@ internal sealed class SimMainMenuSetupCard
                 SpireCoopTheme.StylePrimaryButton(warmBtn, SpireCoopTheme.Cyan);
                 row.AddChild(warmBtn);
             }
+            AddDiagnostics(row);
             _body.AddChild(row);
             return;
         }
@@ -346,6 +360,15 @@ internal sealed class SimMainMenuSetupCard
         });
         actions.AddChild(skipBtn);
         _body.AddChild(actions);
+        var extra = new HBoxContainer();
+        extra.AddThemeConstantOverride("separation", 8);
+        extra.AddChild(SimUiKit.MakeButton(L10n.IsZh ? "复制 GitHub 备用链接" : "Copy GitHub backup", "", () =>
+        {
+            _linkCopied = SimMpM1Runtime.TryCopyInstallerLink(backup: true);
+            Refresh();
+        }));
+        AddDiagnostics(extra);
+        _body.AddChild(extra);
     }
 #endif
 

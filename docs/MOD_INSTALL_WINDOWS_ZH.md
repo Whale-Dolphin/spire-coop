@@ -13,7 +13,7 @@
 
 如果你们 2–4 人联机且**房主**已经装了 `SpireCoop` 并启动了推理服务：
 1. 在 Steam 创意工坊订阅前置 **BaseLib**（`>= 3.4.7`，Workshop ID `3737335127`）；
-2. 在创意工坊订阅 **SpireCoop**（或由启动器/手动解压到 `<游戏目录>\mods\SpireCoop\`）；
+2. 在创意工坊订阅 **SpireCoop**（或由启动器/手动解压到 `<游戏目录>\mods\SpireCoop`）；
 3. 进游戏加入房主房间即可直接看到实时同步的出牌建议与全队排行，**无需运行启动器或下载权重**。
 
 ---
@@ -24,12 +24,18 @@
 
 | 安装方式 | Windows x64 | Mac Apple Silicon |
 |---|---|---|
-| 手动安装，含本机运行环境与两个模型 | [Full 516 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Full-Mac-arm64.zip) |
-| 已订阅 [SpireCoop 工坊版](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)，另下载 WC580 和依赖 | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 176 MB](https://github.com/Whale-Dolphin/spire-coop/releases/latest/download/SpireCoop-Workshop-Mac-arm64.zip) |
+| 手动安装，含本机运行环境与两个模型 | [Full 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Mac-arm64.zip) |
+| 已订阅 [SpireCoop 工坊版](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)，安装本地房主助手 | [Workshop 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Mac-arm64.zip) |
+
+[GitHub 备用下载](https://github.com/Whale-Dolphin/spire-coop/releases/tag/v0.1.6)
+
+两种 ZIP 均包含对应系统的运行环境、WC580 策略和胜率模型。请先在 Steam 下载好 BaseLib 和所订阅的 Mod，退出游戏后安装。安装 AI 时无需再下载依赖或权重。工坊房主包要求已下载工坊本体，手动包也支持未订阅 SpireCoop 的玩家。
 
 1. 完整解压 ZIP。Windows x64 双击 **`Install-SpireCoop.bat`**，Apple Silicon Mac 双击 **`Install-SpireCoop.command`**。不要直接在压缩包内运行。
-2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制 Windows 下载链接」或「复制 Mac 下载链接」，粘贴到浏览器地址栏下载工坊助手。安装时可保持游戏开启。
+2. 完整包用户安装后启动游戏，在 Mods 中启用 BaseLib 和 SpireCoop。工坊用户可在主菜单点击「复制 Windows 下载链接」或「复制 Mac 下载链接」，粘贴到浏览器地址栏下载工坊助手。等待 Steam 下好工坊文件，退出游戏再安装。
 3. 进入主菜单，等待导出词表和 AI 就绪。已订阅工坊的房主请在安装后重启游戏，启用独立的 **SpireCoop Host** 补丁。房主可在主菜单或右上角点击**启动 AI**，添加 AI 队友时也会自动唤醒。好友只需订阅工坊主体和 BaseLib。Windows 支持 DirectML，设备不可用时可使用 CPU。
+
+**安装或启动失败** · 退出游戏后重新运行安装器可修复中断的安装。可在主菜单点「复制诊断」，或双击解压文件夹里的 Diagnose-SpireCoop.bat（Windows）或 Diagnose-SpireCoop.command（Mac）。报告只保存在本机。
 
 Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件夹，AI 会在后台运行。Windows 自动唤醒的服务首次连接前可等待 5 分钟，游戏断开约 5 秒后自动退出。
 

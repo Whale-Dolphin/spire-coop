@@ -4,6 +4,8 @@
 # Usage in macOS Terminal:
 #   curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash
 set -euo pipefail
+unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
 
 MANIFEST_URL="${SPIRECOOP_MANIFEST_URL:-https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/configs/release.json}"
 REPO_RAW_BASE="https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main"
@@ -37,7 +39,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
 MANIFEST_FILE="${TMP_DIR}/manifest.json"
-if [[ -n "$BUNDLE_DIR" && -f "$BUNDLE_DIR/app/manifest.json" ]]; then
+if [[ -n "$BUNDLE_DIR" ]]; then
     cp "$BUNDLE_DIR/app/manifest.json" "$MANIFEST_FILE"
 else
     curl -fsSL --connect-timeout 15 "$MANIFEST_URL" -o "$MANIFEST_FILE"
@@ -64,6 +66,32 @@ verify_sha256() {
 VERSION="$(read_manifest version)"
 echo "[SpireCoop] Latest release: v${VERSION}"
 
+if [[ -n "$BUNDLE_DIR" ]]; then
+    [[ "$(uname -m)" == arm64 && "$(read_manifest platform)" == Mac-arm64 ]] || { echo "Use the Apple Silicon package on an arm64 Mac."; exit 1; }
+    echo "[1/5] Checking Apple Silicon runtime..."
+    archive="$BUNDLE_DIR/runtime-mac-arm64.tar.gz"
+    expected="$(read_manifest runtime_sha256)"
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "Missing runtime checksum"; exit 1; }
+    verify_sha256 "$archive" "$expected"
+    echo "[2/5] Unpacking and testing the built-in runtime..."
+    stage="$(mktemp -d "$APP_DATA/setup.XXXXXXXX")"
+    trap 'rm -rf "$TMP_DIR"; if [[ ! -e "$stage/previous" ]]; then rm -rf "$stage"; fi' EXIT
+    tar -xzf "$archive" -C "$stage"
+    "$stage/runtime/bin/python3" -I -B -c 'import torch,numpy'
+    [[ ! -L "$RUNTIME_DIR" ]] || { echo "Unexpected linked runtime folder"; exit 1; }
+    if [[ -d "$RUNTIME_DIR" ]]; then mv "$RUNTIME_DIR" "$stage/previous"; fi
+    PY="$RUNTIME_DIR/bin/python3"
+    setup_args=(-B "$BUNDLE_DIR/app/bundle_setup.py")
+    if [[ -n "$GAME_DIR" ]]; then setup_args+=(--game-dir "$GAME_DIR"); fi
+    if ! mv "$stage/runtime" "$RUNTIME_DIR" || ! "$PY" "${setup_args[@]}"; then
+        if [[ -d "$RUNTIME_DIR" ]]; then mv "$RUNTIME_DIR" "$stage/failed"; fi
+        if [[ -d "$stage/previous" ]]; then mv "$stage/previous" "$RUNTIME_DIR"; fi
+        exit 1
+    fi
+    rm -rf "$stage/previous"
+    cp "$BUNDLE_DIR/Diagnose-SpireCoop.command" "$APP_DATA/"
+    chmod +x "$APP_DATA/Diagnose-SpireCoop.command"
+else
 # 1. Layer 2: Portable Runtime (from GitHub Full Bundle if present, else download once)
 PY=""
 for cand in "${RUNTIME_DIR}/bin/python3" "${RUNTIME_DIR}/bin/python" "${VENV_DIR}/bin/python3" "${VENV_DIR}/bin/python"; do
@@ -188,6 +216,8 @@ fi
 verify_sha256 "$MODEL_FILE" "$MODEL_SHA"
 "$PY" -c "import torch,numpy"
 
+fi
+
 # 3. Write double-click Start-SpireCoop.command & register spirecoop:// URI handler app bundle
 START_CMD="${APP_DATA}/Start-SpireCoop.command"
 if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/Start-SpireCoop.command" ]]; then
@@ -228,7 +258,8 @@ cat > "${HELPER_APP}/Contents/Info.plist" <<'PLIST'
 PLIST
 cat > "${HELPER_APP}/Contents/MacOS/wake" <<EOF
 #!/usr/bin/env bash
-nohup "${START_CMD}" --auto-wake >/tmp/spirecoop-autowake.log 2>&1 &
+cd "${APP_DATA}"
+nohup "${START_CMD}" --auto-wake >>"${APP_DATA}/wake.log" 2>&1 &
 EOF
 chmod +x "${HELPER_APP}/Contents/MacOS/wake"
 LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -236,12 +267,15 @@ if [[ -x "${LSREG}" ]]; then
     "${LSREG}" -f "${HELPER_APP}" >/dev/null 2>&1 && PROTOCOL_OK="true" || true
 fi
 
+if [[ "$PROTOCOL_OK" != "true" ]]; then
+    echo "Warning: in-game launch registration unavailable. Use Start-SpireCoop.command."
+fi
 "$PY" - "${APP_DATA}/installed.json" "${VERSION}" "${PY}" "${APP_DIR}/spirecoop_launcher.py" "${PROTOCOL_OK}" <<'PY'
 import json, sys, time
 out, ver, py_exe, launcher, proto = sys.argv[1:6]
 data = {
     "schema": 1,
-    "version": ver or "0.1.5",
+    "version": ver or "0.1.6",
     "port": 19042,
     "device_hint": "auto",
     "protocol_registered": proto == "true",
@@ -263,6 +297,12 @@ fi
 echo "[SpireCoop] Workshop hosts: enable SpireCoop Host on next game start."
 
 if [[ ${NO_START} -eq 0 ]]; then
+    if [[ -n "$BUNDLE_DIR" ]]; then
+        args=(--updated --offline --background)
+        if [[ -n "$GAME_DIR" ]]; then args+=(--game-dir "$GAME_DIR"); fi
+        "$PY" -u "$APP_DIR/spirecoop_launcher.py" "${args[@]}"
+        exit 0
+    fi
     EXTRA_ARGS=(--idle-exit-s 300 --install-host)
     if [[ -z "$BUNDLE_DIR" || -d "$BUNDLE_DIR/models" ]]; then EXTRA_ARGS+=(--install-mod); fi
     if [[ -n "${GAME_DIR}" ]]; then

@@ -1,10 +1,10 @@
-name: Build full installer from verified Workshop package
+name: Build portable runtimes or test offline release ZIPs
 on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: Draft release ID with SpireCoop-Workshop.zip already uploaded
-        required: true
+        description: Draft release ID to test. Leave empty to rebuild runtime archives.
+        required: false
         type: string
 
 permissions:
@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   runtime:
+    if: inputs.release_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -56,28 +57,47 @@ jobs:
           path: runtime-${{ matrix.platform }}.tar.gz
           compression-level: 0
           retention-days: 2
-  bundle:
-    needs: runtime
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  validate:
+    if: inputs.release_id != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [Workshop, Full]
+        include:
+          - os: macos-15
+            platform: Mac-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
-      - name: Add only the full package to the matching draft
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify staged asset
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          DRAFT_ID: ${{ inputs.release_id }}
-        shell: bash
+          RELEASE_ID: ${{ inputs.release_id }}
+          VARIANT: ${{ matrix.variant }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" > draft.json
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/draft.json"
+          name="SpireCoop-$VARIANT-$PLATFORM.zip"
           tag="v$(jq -r .version configs/release.json)"
-          jq -e --arg tag "$tag" '.draft and .tag_name == $tag' draft.json
-          asset="$(jq -er '.assets[] | select(.name=="SpireCoop-Workshop.zip") | .id' draft.json)"
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > SpireCoop-Workshop.zip
-          curl --retry 3 -fsSL "$(jq -r .url configs/release.json)" -o model.pt
-          python3 scripts/package_players.py full --out .
-          gh release upload "$tag" SpireCoop-Full.zip
+          jq -e --arg tag "$tag" '.draft and .tag_name == $tag' "$RUNNER_TEMP/draft.json"
+          asset="$(jq -er --arg name "$name" '.assets[] | select(.name==$name) | .id' "$RUNNER_TEMP/draft.json")"
+          hash="$(jq -er --arg name "$name" '.assets[] | select(.name==$name) | .digest' "$RUNNER_TEMP/draft.json")"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/candidate.zip"
+          echo "${hash#sha256:}  $RUNNER_TEMP/candidate.zip" | shasum -a 256 -c -
+          mv "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/$name"
+      - name: Install offline, test diagnostics and startup
+        shell: bash
+        env:
+          NAME: SpireCoop-${{ matrix.variant }}-${{ matrix.platform }}.zip
+        run: |
+          args=()
+          if [[ "$NAME" == *-Workshop-* ]]; then args+=(--retry); fi
+          python tests/release/check_player_zip.py "$RUNNER_TEMP/$NAME" "$RUNNER_TEMP/test-home" "${args[@]}"

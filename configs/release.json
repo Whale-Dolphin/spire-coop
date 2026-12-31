@@ -1,8 +1,8 @@
 {
-  "version": "0.1.5",
+  "version": "0.1.6",
   "min_mod_version": "0.1.0",
-  "app_version": "0.1.5",
-  "mod_version": "0.1.5",
+  "app_version": "0.1.6",
+  "mod_version": "0.1.6",
   "url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/wc580/WC580.pt",
   "critic_sha256": "0b5b095e11d0e38a5c5f73c149fdddd053c7e28f13a86857898e29616ac0e6d1",
   "sha256": "94c8370c8847c037d6cab1f594c85454780d555600ac509edcd66fbc4566d847",
@@ -10,11 +10,11 @@
   "uv_win_sha256": "fe0c7815acf4fc45f8a5eff58ed3cf7ae2e15c3cf1dceadbd10c816ec1690cc1",
   "uv_mac_url": "https://github.com/astral-sh/uv/releases/download/0.11.7/uv-aarch64-apple-darwin.tar.gz",
   "uv_mac_sha256": "66e37d91f839e12481d7b932a1eccbfe732560f42c1cfb89faddfa2454534ba8",
-  "mod_sha256": "d14da444083361db909ae3caed873f8da77c157e0cb5ec9c718fedf5b933a096",
-  "app_url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop-Windows-x64.zip",
-  "host_json_sha256": "3a7b263f080bd56e4c0a6be049b33ebab76ef65de23ab4bd8d7abfdb079f20f0",
-  "host_dll_sha256": "f158f6444b80bc9391663273afdf23e4c7ab7a159d57c43b80119ac55b3ba2a3",
-  "mac_app_url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Workshop-Mac-arm64.zip",
-  "app_sha256": "405744c7b8eddbf67175abd2c78c889dd49dab5e8b11be9a0ea1fea69a8b8abc",
-  "mac_app_sha256": "c4a0a10cc728de51d694f0754a51cbb94a2b0a2cfbe2c8df9249b8aef1f9da5d"
+  "mod_sha256": "d5da8006a4d6e01978d0de07613ed66eb4d78cdb007fbfdeda0a78eba0a6577c",
+  "app_url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.6/SpireCoop-Workshop-Windows-x64.zip",
+  "host_json_sha256": "02b049a333d59e47113bdfb31d7ec3bfe92128f985cf30102ce06b067838841d",
+  "host_dll_sha256": "7259da44a67bf8093d0cabb3650326ac3d937acd9cbe4e7dabef7a453d3ef93e",
+  "mac_app_url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.6/SpireCoop-Workshop-Mac-arm64.zip",
+  "app_sha256": "5f7e1fe98e4a38b456f71f7a730667e05ca4a5fc835199a2f26562acf9e1bda1",
+  "mac_app_sha256": "c322894cfb5552227c7b6e89dc2107d43f1e065bba868a2e6a0ffdb5b6db39a9"
 }

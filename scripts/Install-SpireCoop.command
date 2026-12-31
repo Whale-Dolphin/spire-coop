@@ -10,5 +10,6 @@ echo ""
 if [ -f "${SCRIPT_DIR}/install_mac.sh" ]; then
   SPIRECOOP_BUNDLE_DIR="${SCRIPT_DIR}" bash "${SCRIPT_DIR}/install_mac.sh" "$@"
 else
-  SPIRECOOP_BUNDLE_DIR="${SCRIPT_DIR}" curl -fsSL https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh | bash -s -- "$@"
+  echo "Extract the entire ZIP before running Install-SpireCoop.command." >&2
+  exit 1
 fi

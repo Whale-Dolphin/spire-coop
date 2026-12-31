@@ -99,8 +99,67 @@ internal static class SimMpM1Runtime
         }
     }
 
-    public static bool IsAutoWakePending =>
-        !IsConnected && (DateTime.UtcNow - _lastAutoWakeUtc) < TimeSpan.FromSeconds(20);
+    private static DateTime _nextPhaseRead;
+    private static string _phase = "";
+    public static string StartupPhase
+    {
+        get
+        {
+            if (IsConnected) return "ready";
+            var now = DateTime.UtcNow;
+            if (now >= _nextPhaseRead)
+            {
+                _nextPhaseRead = now.AddMilliseconds(500);
+                _phase = "";
+                try
+                {
+                    var info = new FileInfo(Path.Combine(SimAdvisorPaths.AppDataDir(), "startup.txt"));
+                    if (info.Exists && info.Length <= 32 && (info.LastWriteTimeUtc - _lastAutoWakeUtc).TotalSeconds >= -1)
+                    {
+                        var value = File.ReadAllText(info.FullName).Trim();
+                        double age = (now - info.LastWriteTimeUtc).TotalSeconds;
+                        _phase = value switch
+                        {
+                            "tables" when age < 305 => value,
+                            "starting" or "model" when age < 120 => value,
+                            "listening" when age < 8 => value,
+                            "failed" when age < 600 => value,
+                            _ => "",
+                        };
+                    }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            if (_phase.Length > 0) return _phase;
+            return (now - _lastAutoWakeUtc).TotalSeconds < 15 ? "starting" : "";
+        }
+    }
+
+    public static bool IsAutoWakePending => StartupPhase is "tables" or "starting" or "model" or "listening";
+    public static string StartupLabel => StartupPhase switch
+    {
+        "tables" => L10n.IsZh ? "等待游戏词表 · 请回主菜单" : "Waiting for data · open main menu",
+        "model" => L10n.IsZh ? "正在加载 AI 模型…" : "Loading AI model…",
+        "listening" => L10n.IsZh ? "正在连接 AI…" : "Connecting to AI…",
+        "failed" => L10n.IsZh ? "启动失败 · 请运行 Diagnose-SpireCoop" : "Start failed · run Diagnose-SpireCoop",
+        _ => L10n.IsZh ? "正在启动 AI…" : "Starting AI…",
+    };
+
+    public static bool CopyDiagnostics()
+    {
+        try
+        {
+            string device = IsConnected ? ConnectedDeviceLabel : "offline";
+            string phase = StartupPhase;
+            if (phase.Length == 0) phase = "idle";
+            string text = $"SpireCoop {MainFile.ModVersion} | {Godot.OS.GetName()} | installed={IsLauncherInstalled} | " +
+                $"host={CanStart} | tables={_encoder != null} | state={phase} | AI={device}";
+            Godot.DisplayServer.ClipboardSet(text);
+            return Godot.DisplayServer.ClipboardGet() == text;
+        }
+        catch { return false; }
+    }
 
     public static string ConnectedDeviceLabel
     {
@@ -268,7 +327,7 @@ internal static class SimMpM1Runtime
     public static bool TriggerPartnerGo() => _controller?.TriggerPartnerGo() ?? false;
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
-    private const string InstallerRoot = ReleasesUrl + "/download/v0.1.5/";
+    private const string InstallerRoot = "https://spirecoop.yf-cheng.com/downloads/v0.1.6/";
     private static string HostPlatform => Godot.OS.GetName() switch
     {
         "Windows" => "Windows",
@@ -280,7 +339,7 @@ internal static class SimMpM1Runtime
     {
         "Windows" => InstallerRoot + "SpireCoop-Workshop-Windows-x64.zip",
         "Mac" => InstallerRoot + "SpireCoop-Workshop-Mac-arm64.zip",
-        _ => ReleasesUrl + "/tag/v0.1.5"
+        _ => ReleasesUrl + "/tag/v0.1.6"
     };
     public static string DownloadLabel => HostPlatform.Length == 0
         ? (L10n.IsZh ? "复制发布页链接" : "Copy release link")
@@ -293,14 +352,15 @@ internal static class SimMpM1Runtime
                 return L10n.IsZh ? "好友可直接查看提示。房主安装包支持 Windows x64 和 Apple Silicon Mac。"
                     : "Guests can view advice. Host installers support Windows x64 and Apple Silicon Macs.";
             string file = HostPlatform == "Windows" ? "Install-SpireCoop.bat" : "Install-SpireCoop.command";
-            return L10n.IsZh ? $"加入好友的房间可直接看提示。房主请复制链接下载，解压后双击 {file}，重启游戏并启用 SpireCoop Host。"
-                : $"Guests can view advice. Hosts can copy the link, extract the ZIP, run {file}, restart the game and enable SpireCoop Host.";
+            return L10n.IsZh ? $"加入好友的房间可直接看提示。房主请先等工坊下载完毕。复制链接下载离线包，解压后双击 {file}，重启游戏并启用 SpireCoop Host。"
+                : $"Guests can view advice. Hosts should finish the Workshop download, copy the link, extract the offline ZIP, run {file}, restart the game and enable SpireCoop Host.";
         }
     }
 
     // The Steam overlay can prompt for an empty filename on ZIP links.
     // Only write to the clipboard in response to an explicit button press.
-    public static bool TryCopyInstallerLink()
+    public static string BackupInstallerUrl => WorkshopInstallerUrl.Replace(InstallerRoot, ReleasesUrl + "/download/v0.1.6/");
+    public static bool TryCopyInstallerLink(bool backup = false)
     {
         try
         {
@@ -308,8 +368,9 @@ internal static class SimMpM1Runtime
             {
                 return false;
             }
-            Godot.DisplayServer.ClipboardSet(WorkshopInstallerUrl);
-            return true;
+            string url = backup ? BackupInstallerUrl : WorkshopInstallerUrl;
+            Godot.DisplayServer.ClipboardSet(url);
+            return Godot.DisplayServer.ClipboardGet() == url;
         }
         catch (Exception ex)
         {
@@ -347,7 +408,7 @@ internal static class SimMpM1Runtime
         {
             return false;
         }
-        if (!IsLauncherInstalled || !CanStart)
+        if (!IsLauncherInstalled || !CanStart || IsAutoWakePending)
         {
             return false;
         }
@@ -364,6 +425,7 @@ internal static class SimMpM1Runtime
             if (Godot.OS.ShellOpen(AutoWakeUri) != Godot.Error.Ok) return false;
 #endif
             _lastAutoWakeUtc = now;
+            _nextPhaseRead = DateTime.MinValue;
             ModLog.Info($"Local AI start requested ({reason}).");
             TriggerReconnectIfNeeded(force: true);
             return true;
@@ -424,9 +486,9 @@ internal static class SimMpM1Runtime
         }
         if (!IsConnected)
         {
-            if (IsAutoWakePending)
+            if (IsAutoWakePending || StartupPhase == "failed")
             {
-                return L10n.T("Initializing local SpireCoop AI engine… It will connect automatically in a few seconds.");
+                return StartupLabel;
             }
             string port = $"127.0.0.1:{_settings.ServerPort}";
             if (!string.IsNullOrEmpty(LastConnectError)
