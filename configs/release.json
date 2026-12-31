@@ -10,11 +10,11 @@
   "uv_win_sha256": "fe0c7815acf4fc45f8a5eff58ed3cf7ae2e15c3cf1dceadbd10c816ec1690cc1",
   "uv_mac_url": "https://github.com/astral-sh/uv/releases/download/0.11.7/uv-aarch64-apple-darwin.tar.gz",
   "uv_mac_sha256": "66e37d91f839e12481d7b932a1eccbfe732560f42c1cfb89faddfa2454534ba8",
-  "mod_sha256": "d5da8006a4d6e01978d0de07613ed66eb4d78cdb007fbfdeda0a78eba0a6577c",
+  "mod_sha256": "f1c82b680dc26db9100de11d5764a3252b8498c75f63c8f0da8f1ca4cbaa349b",
   "app_url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.6/SpireCoop-Workshop-Windows-x64.zip",
   "host_json_sha256": "02b049a333d59e47113bdfb31d7ec3bfe92128f985cf30102ce06b067838841d",
   "host_dll_sha256": "7259da44a67bf8093d0cabb3650326ac3d937acd9cbe4e7dabef7a453d3ef93e",
   "mac_app_url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.6/SpireCoop-Workshop-Mac-arm64.zip",
-  "app_sha256": "5f7e1fe98e4a38b456f71f7a730667e05ca4a5fc835199a2f26562acf9e1bda1",
-  "mac_app_sha256": "c322894cfb5552227c7b6e89dc2107d43f1e065bba868a2e6a0ffdb5b6db39a9"
+  "app_sha256": "20c0887da77c3c6406d53c12e9479f590e5a820db5eb5149e711173118c0c690",
+  "mac_app_sha256": "c4a5e9ebeec2cbcf2c685cc01e9ef5b36513eadaad8314ce6d78efdb23cfc3c4"
 }

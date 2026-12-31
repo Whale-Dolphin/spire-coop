@@ -483,3 +483,18 @@ def test_auto_wake_keeps_initial_grace_and_shortens_idle_after_handshake():
     assert server.idle_limit(300, 5) == 5
     assert server.idle_limit(300, 0) == 300
     assert server.idle_limit(3, 5) == 3
+
+
+@pytest.mark.parametrize("args,expected", [(["--auto-wake"], False), ([], False), (["--check-updates"], True)])
+def test_bundled_start_needs_no_remote_manifest(tmp_path, monkeypatch, args, expected):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"version":"0.1.6","runtime_sha256":"verified"}')
+    probe = Mock(return_value=None)
+    monkeypatch.setattr(launcher, "app_data_root", lambda: tmp_path)
+    monkeypatch.setattr(launcher, "_is_port_listening", lambda *a: False)
+    monkeypatch.setattr(launcher, "fetch_remote_manifest", probe)
+    run = Mock(return_value=0)
+    monkeypatch.setattr(launcher, "_run_service", run)
+    assert launcher.main(["--manifest", str(manifest), *args]) == 0
+    assert probe.called is expected
+    assert run.call_args.args[0].offline is not expected

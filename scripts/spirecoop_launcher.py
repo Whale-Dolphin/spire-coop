@@ -560,6 +560,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sha256")
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--check-updates", action="store_true", help="Opt in to online update checks for this launch")
     parser.add_argument("--no-update", action="store_true", help="Skip automatic app/mod update check")
     parser.add_argument("--install-host", action="store_true", help="Install the optional local SpireCoop Host add-on for Workshop subscribers")
     parser.add_argument("--install-mod", action="store_true", help="Auto-install Mod into game folder if not on Workshop")
@@ -600,6 +601,10 @@ def main(argv: list[str] | None = None) -> int:
 
     local_manifest = _load_local_manifest(args.manifest)
     manifest: dict[str, Any] = dict(local_manifest)
+    # Local desktop and game starts must work even when GitHub is unreachable.
+    # Only an explicit update request should fetch a release during auto-wake.
+    if not args.check_updates and not args.release_url and (args.auto_wake or local_manifest.get("runtime_sha256")):
+        args.offline = True
 
     # 0. Layer 3 fast auto-update (~150 KB app code + manifest check, skipped on --offline / --no-update)
     if not args.offline and not args.no_update and not args.updated and not args.release_url:

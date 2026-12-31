@@ -43,7 +43,7 @@ Extract the entire ZIP. Double-click **`Install-SpireCoop.bat`** on Windows x64 
 
 On Windows, the installer closes automatically on success. You can then delete the extracted folder. On Windows the auto-started AI waits up to five minutes for the first connection and exits about five seconds after the game disconnects.
 
-Older launcher users should install the matching package once. The launcher reads `configs/release.json` for updates and verifies the WC580 policy. The optional Step 112 cal4 estimate has not been recalibrated for WC580.
+Older launcher users should install the matching package once. Normal launches use local AI files. Reinstall from a newer ZIP to upgrade or pass `--check-updates` to opt in to an online check. The optional Step 112 cal4 estimate has not been recalibrated for WC580.
 
 ### Run data sharing
 

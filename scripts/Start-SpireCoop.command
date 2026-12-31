@@ -21,9 +21,8 @@ for cand in \
 done
 
 if [[ -z "${PY}" ]]; then
-    echo "[SpireCoop] Portable runtime not found. Running macOS one-line installer..."
-    curl -fsSL "https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_mac.sh" | bash
-    exit $?
+    echo "[SpireCoop] Runtime missing. Close the game and rerun the offline installer from the extracted ZIP."
+    exit 1
 fi
 
 LAUNCHER=""

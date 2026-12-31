@@ -18,20 +18,9 @@ if not defined PY if exist "%APPDATA_ROOT%\runtime\Scripts\python.exe" set "PY=%
 if not defined PY if exist "%APPDATA_ROOT%\venv\Scripts\python.exe" set "PY=%APPDATA_ROOT%\venv\Scripts\python.exe"
 
 if not defined PY (
-    where python >nul 2>&1
-    if not errorlevel 1 set "PY=python"
-)
-
-if not defined PY (
-    echo [SpireCoop] Portable runtime not found. Running one-line Windows installer...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Whale-Dolphin/spire-coop/main/scripts/install_win.ps1 | iex"
-    if errorlevel 1 (
-        echo.
-        echo [SpireCoop] Setup failed. Press any key to close...
-        pause >nul
-        exit /b 1
-    )
-    exit /b 0
+    echo [SpireCoop] Runtime missing. Close the game and rerun the offline installer from the extracted ZIP.
+    pause
+    exit /b 1
 )
 
 set "LAUNCHER="

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: Draft release ID to test. Leave empty to rebuild runtime archives.
+        description: Enter offline to test installation with public v0.1.5 runtime fixtures, or leave empty to build runtimes.
         required: false
         type: string
 
@@ -58,7 +58,7 @@ jobs:
           compression-level: 0
           retention-days: 2
   validate:
-    if: inputs.release_id != ''
+    if: inputs.release_id == 'offline'
     strategy:
       fail-fast: false
       matrix:
@@ -75,24 +75,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Fetch and verify staged asset
+      - name: Prepare public Apple Silicon fixtures and current installer
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ inputs.release_id }}
-          VARIANT: ${{ matrix.variant }}
-          PLATFORM: ${{ matrix.platform }}
+          NAME: SpireCoop-${{ matrix.variant }}-${{ matrix.platform }}.zip
         run: |
-          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/draft.json"
-          name="SpireCoop-$VARIANT-$PLATFORM.zip"
-          tag="v$(jq -r .version configs/release.json)"
-          jq -e --arg tag "$tag" '.draft and .tag_name == $tag' "$RUNNER_TEMP/draft.json"
-          asset="$(jq -er --arg name "$name" '.assets[] | select(.name==$name) | .id' "$RUNNER_TEMP/draft.json")"
-          hash="$(jq -er --arg name "$name" '.assets[] | select(.name==$name) | .digest' "$RUNNER_TEMP/draft.json")"
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/candidate.zip"
-          echo "${hash#sha256:}  $RUNNER_TEMP/candidate.zip" | shasum -a 256 -c -
-          mv "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/$name"
+          curl -fLsS --retry 3 https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Full-Mac-arm64.zip -o "$RUNNER_TEMP/base.zip"
+          echo "6677ea2e65d5191437bad7b8b2439dd323ff755ac9875611841f81fcc88fa19a  $RUNNER_TEMP/base.zip" | shasum -a 256 -c -
+          python tests/release/build_mac_fixture.py "$RUNNER_TEMP/base.zip" "$RUNNER_TEMP/$NAME"
       - name: Install offline, test diagnostics and startup
         shell: bash
         env:

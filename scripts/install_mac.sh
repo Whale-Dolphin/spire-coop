@@ -220,7 +220,7 @@ fi
 
 # 3. Write double-click Start-SpireCoop.command & register spirecoop:// URI handler app bundle
 START_CMD="${APP_DATA}/Start-SpireCoop.command"
-if [[ -n "${BUNDLE_DIR}" && -f "${BUNDLE_DIR}/Start-SpireCoop.command" ]]; then
+if [[ -n "$BUNDLE_DIR" ]]; then
     cp "${BUNDLE_DIR}/Start-SpireCoop.command" "${START_CMD}"
 elif ! curl -fsSL --connect-timeout 10 "${REPO_RAW_BASE}/scripts/Start-SpireCoop.command" -o "${START_CMD}"; then
     cat > "${START_CMD}" <<'EOF'

@@ -1,9 +1,9 @@
-# Windows / macOS 安装与使用指南（免装 Python、自动更新、免 .NET 9 SDK）
+# Windows / macOS 安装与使用指南（免装 Python、离线安装、免 .NET 9 SDK）
 
 `SpireCoop` 已经做到**零门槛、零上游依赖**：
 - **不需要**自己装 Python 或配 Conda/pip（提供一行命令一键安装器与双击即用便携运行时）；
 - **不需要**克隆 `YuuLuo/spirenet` 或安装 `.NET 9 SDK`（Mod 首次进主菜单会自动从正版游戏导出 `vocab.json` / `catalog.json`，启动器自动提取 `fair-localization-eng.json` 并热对齐词表）；
-- **自动无感更新**：启动器会检查可用更新并校验文件。
+- **本地启动** · 默认使用已安装的文件，无需连接 GitHub。
 
 > **说明**：`SpireCoop Launcher` 运行的是多人 AI 推理服务（`127.0.0.1:19042`），支持 **2–4 人联机合作** 与 **1 人 + AI 队友房间**（在多人大厅点「添加 AI 队友」即可一个人带 AI 玩）；纯单人模式（`:9002`）保持兼容原版 Spire Mentor。
 
@@ -39,7 +39,7 @@
 
 Windows 安装窗口会在成功后自动关闭。此时可以删除解压文件夹，AI 会在后台运行。Windows 自动唤醒的服务首次连接前可等待 5 分钟，游戏断开约 5 秒后自动退出。
 
-旧版启动器用户请手动安装一次对应的新版包。启动器从仓库的 `configs/release.json` 读取更新信息。策略已更新为 WC580，胜率仍由 Step 112 cal4 估算，未针对新策略重新校准。
+旧版启动器用户请手动安装一次对应的新版包。日常启动仅使用本地 AI 文件。要更新时请下载新版离线包并重装，或为启动器添加 `--check-updates` 参数主动联网检查。策略已更新为 WC580，胜率仍由 Step 112 cal4 估算，未针对新策略重新校准。
 
 ### 对局数据共享
 
@@ -81,8 +81,8 @@ Windows 双击启动器后，在 `%LOCALAPPDATA%\SpireCoop\launcher.log` 搜索 
 
 - **左侧概率面板挡住界面？**：鼠标左键按住「全局最优 / 建议 / AI 队友」卡片任意位置即可自由拖动摆放，双击左键或右键单击立即恢复默认位置。
 - **提示 `vocab.json is not aligned` 或等待词表**：保持启动器窗口打开，启动一次《杀戮尖塔 2》到主菜单（约 2 秒内自动按 `vocab_seed.json` 热重导对齐，无需手动删文件或重启游戏）。
-- **提示 Mod 与 Launcher 版本不兼容**：直接重新双击运行启动器（联网状态下会检查更新），并确认 Steam 创意工坊已更新 `SpireCoop` 到最新版。
-- **游戏正在运行时自动更新本地 Mod 提示被占用**：属正常保护（Windows 会锁定正在运行的 `SpireCoop.dll`），退出游戏后重新双击一次启动器即可完成更新。
+- **提示 Mod 与 Launcher 版本不兼容**：下载新版离线包并重新安装，同时确认 Steam 创意工坊已更新 `SpireCoop` 到最新版。
+- **游戏正在运行时自动更新本地 Mod 提示被占用**：属正常保护（Windows 会锁定正在运行的 `SpireCoop.dll`），退出游戏后重新运行离线安装器。
 - **配置文件位置**：
   - Windows：`%LOCALAPPDATA%\SpireCoop\SpireCoop.conf`（词表默认在 `%LOCALAPPDATA%\SpireCoop\vocab`）
   - macOS：`~/Library/Application Support/SpireCoop/SpireCoop.conf`

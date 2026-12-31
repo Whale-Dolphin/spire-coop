@@ -98,11 +98,11 @@ assert "FAILED" not in report and "WC580: OK" in report and "Critic: OK" in repo
 assert str(home) not in report and "BaseLib=True" in report
 bundle.rename(scratch/"installer-no-longer-used")
 env["SPIRE_VOCAB"] = str(root/"vocab")
-subprocess.run([python,"-u",root/"app/spirecoop_launcher.py","--offline","--background",
+subprocess.run([python,"-u",root/"app/spirecoop_launcher.py","--background",
                 "--port","0","--wait-vocab-s","6"],env=env,cwd=root,check=True,timeout=90)
 assert (root/"vocab/vocab_seed.json").stat().st_size>1000
 assert (root/"startup.txt").read_text()=="tables"
-subprocess.run([python,"-u",root/"app/spirecoop_launcher.py","--offline","--background",
+subprocess.run([python,"-u",root/"app/spirecoop_launcher.py","--background",
                 "--port","0","--wait-vocab-s","6"],env=env,cwd=root,check=True,timeout=90)
 # On Windows child handles can overwrite the second process's final line
 # once the first process prints the timeout. Verify while it still owns the lock.
