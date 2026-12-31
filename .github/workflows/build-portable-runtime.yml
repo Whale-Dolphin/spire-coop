@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: Enter offline to test installation with public v0.1.5 runtime fixtures, or leave empty to build runtimes.
+        description: Enter offline to test installation from the published v0.1.6 Apple Silicon ZIPs, or leave empty to build runtimes.
         required: false
         type: string
 
@@ -75,14 +75,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Prepare public Apple Silicon fixtures and current installer
+      - name: Check the published Apple Silicon installer
         shell: bash
         env:
           NAME: SpireCoop-${{ matrix.variant }}-${{ matrix.platform }}.zip
         run: |
-          curl -fLsS --retry 3 https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.5/SpireCoop-Full-Mac-arm64.zip -o "$RUNNER_TEMP/base.zip"
-          echo "6677ea2e65d5191437bad7b8b2439dd323ff755ac9875611841f81fcc88fa19a  $RUNNER_TEMP/base.zip" | shasum -a 256 -c -
-          python tests/release/build_mac_fixture.py "$RUNNER_TEMP/base.zip" "$RUNNER_TEMP/$NAME"
+          case "$NAME" in
+            SpireCoop-Full-Mac-arm64.zip) sha=90662aa61cb58cee5b51d09bee6ee3c2b7ee5cb5fa7c3bee76e815559eb79c02 ;;
+            SpireCoop-Workshop-Mac-arm64.zip) sha=c4a5e9ebeec2cbcf2c685cc01e9ef5b36513eadaad8314ce6d78efdb23cfc3c4 ;;
+            *) exit 1 ;;
+          esac
+          curl -fLsS --retry 3 "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.6/$NAME" -o "$RUNNER_TEMP/$NAME"
+          echo "$sha  $RUNNER_TEMP/$NAME" | shasum -a 256 -c -
       - name: Install offline, test diagnostics and startup
         shell: bash
         env:
