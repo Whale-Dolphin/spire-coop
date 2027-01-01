@@ -8,7 +8,7 @@ if errorlevel 1 (
     exit /b 1
 )
 if /i "%~dp0"=="%LOCALAPPDATA%\SpireCoop\" if not exist "%~dp0installed.json" if not exist "%~dp0uninstall_win.ps1" (
-    del /q "%~f0"
-    exit /b 0
+    rem End the batch context first so cmd does not re-open a deleted script.
+    (goto) 2>nul & del /q "%~f0"
 )
 exit /b 0
