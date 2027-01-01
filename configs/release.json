@@ -15,6 +15,6 @@
   "host_json_sha256": "18db1974909b90732123461591d10483377866233579c0df5a7c3a5c92c83d10",
   "host_dll_sha256": "4321393868135848840524117d003d04ddccdb924a2040e2b9b8937bd66b2876",
   "mac_app_url": "https://github.com/Whale-Dolphin/spire-coop/releases/download/v0.1.7/SpireCoop-Workshop-Mac-arm64.zip",
-  "app_sha256": "b129a331bf25f4d4993328e5ec3f7a13fa82c1cbfbe3f090f8434f28da8216ab",
-  "mac_app_sha256": "32d9de0616cd2177b90a96a4ee0f179f1d69bbf97f76c825f2c0192f84599bf7"
+  "mac_app_sha256": "32d9de0616cd2177b90a96a4ee0f179f1d69bbf97f76c825f2c0192f84599bf7",
+  "app_sha256": "83e94663253ca8c00c9ce8bfbe3d647cf60d2acabe5ba779d8343c5f08e5e574"
 }

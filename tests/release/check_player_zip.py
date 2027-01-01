@@ -60,6 +60,7 @@ def install(success=True):
     if not success:
         assert b"Workshop Mod not found" in r.stdout
         assert not (root / "installed.json").exists()
+        assert not list(root.glob("s-????????????"))
         assert not (game / 'mods/SpireCoopHost').exists()
 
 
@@ -145,6 +146,7 @@ subprocess.run(remove, cwd=root, env=env, input=b"n\n", check=True, timeout=60)
 assert python.exists()
 subprocess.run(remove, cwd=root, env=env, input=b"Y\n", check=True, timeout=120)
 assert all(f.read_bytes() == b"keep" for f in preserve)
+assert not list(root.glob("Uninstall-SpireCoop.*"))
 assert all(not (root/d).exists() for d in ("runtime","app","installed.json","models/"+info["sha256"]+".pt"))
 assert not (game/"mods/SpireCoopHost").exists()
 if workshop:

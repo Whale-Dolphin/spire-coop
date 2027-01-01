@@ -17,6 +17,16 @@ function Assert-OwnedDirectory([string]$Name) {
         if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected linked install content." }
     }
 }
+function Get-InstallDigest([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "")
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
 function Read-InstallJson([string]$Name) {
     $item = Assert-PlainPath (Join-Path $Root $Name)
     return ([IO.File]::ReadAllText($item.FullName) | ConvertFrom-Json)
@@ -66,7 +76,7 @@ if (Test-Path -LiteralPath $receiptPath) {
             if (Test-Path -LiteralPath $file) {
                 $item = Assert-PlainPath $file
                 $field = "host_" + $ext + "_sha256"
-                if (!$item.PSIsContainer -and (Get-FileHash -LiteralPath $file).Hash -eq $info.$field) {
+                if (!$item.PSIsContainer -and (Get-InstallDigest $file) -eq $info.$field) {
                     Remove-Item -LiteralPath $file -Force
                 } else { Write-Warning "Preserving modified Host file: $file" }
             }
@@ -93,8 +103,12 @@ foreach ($name in "runtime","app") {
     Remove-Item -LiteralPath (Join-Path $Root $name) -Recurse -Force
 }
 foreach ($name in @("models\$($info.sha256).pt","Start-SpireCoop.bat","Diagnose-SpireCoop.bat",
-                     "startup.txt","host-install.json","installed.json","Uninstall-SpireCoop.bat","uninstall_win.ps1")) {
+                     "startup.txt","host-install.json","installed.json","uninstall_win.ps1")) {
     $path = Join-Path $Root $name
     if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
+}
+if ($PSScriptRoot -ne $Root) {
+    $batch = Join-Path $Root "Uninstall-SpireCoop.bat"
+    if (Test-Path -LiteralPath $batch -PathType Leaf) { Remove-Item -LiteralPath $batch -Force }
 }
 Write-Host "SpireCoop local AI removed. Your Mod and game saves were kept." -ForegroundColor Green

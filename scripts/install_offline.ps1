@@ -17,7 +17,8 @@ if ($Cuda) { throw "The offline package uses DirectML. Use the separate online -
 Write-Host "[1/5] Checking Windows runtime archive..."
 if ((Get-FileSha256 $Archive) -ne $Manifest.runtime_sha256) { throw "Damaged runtime archive. Extract a fresh ZIP." }
 $Probe = "import torch,numpy,onnx,onnxruntime as ort; assert 'DmlExecutionProvider' in ort.get_available_providers()"
-$TempName = "setup-" + [guid]::NewGuid().ToString("N")
+# Keep the longest torch paths below Windows PowerShell 5.1's MAX_PATH during rollback.
+$TempName = "s-" + [guid]::NewGuid().ToString("N").Substring(0,12)
 $TempRoot = Join-Path $Root $TempName
 New-Item -ItemType Directory -Path $TempRoot | Out-Null
 try {
