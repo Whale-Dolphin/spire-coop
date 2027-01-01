@@ -9,8 +9,8 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/release.json"
 PLATFORMS = {
-    "Windows-x64": ("win-x64", "python.exe", "app", ("Install-SpireCoop.bat", "install_win.ps1", "install_offline.ps1", "Start-SpireCoop.bat", "Diagnose-SpireCoop.bat")),
-    "Mac-arm64": ("mac-arm64", "bin/python3", "mac_app", ("Install-SpireCoop.command", "install_mac.sh", "Start-SpireCoop.command", "Diagnose-SpireCoop.command")),
+    "Windows-x64": ("win-x64", "python.exe", "app", ("Install-SpireCoop.bat", "install_win.ps1", "install_offline.ps1", "Start-SpireCoop.bat", "Diagnose-SpireCoop.bat", "Uninstall-SpireCoop.bat", "uninstall_win.ps1")),
+    "Mac-arm64": ("mac-arm64", "bin/python3", "mac_app", ("Install-SpireCoop.command", "install_mac.sh", "Start-SpireCoop.command", "Diagnose-SpireCoop.command", "Uninstall-SpireCoop.command")),
 }
 
 

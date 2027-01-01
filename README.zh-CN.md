@@ -8,7 +8,7 @@
 
 - **统一单人基座（`SpireToE2EStudent`，70.6M 参数）**：原生 SpireHost 编码前端 + 6 层 SwiGLU Transformer 主干，单模型覆盖全部 6 个角色（铁甲战士、静默猎手、故障机器人、摄政者、死灵编织者、愚者）。
 - **多人合作模型（`Global B2` 与 `M1/M2`）**：同时支持单帧全队联合决策的 **Global B2（`team_global_b2/1`）**（原生战斗等待协同）与自我视角 **M1/M2（`mp_spire_student/1`）**。
-- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.6）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制下载链接按钮、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板）。
+- **多人合作游戏内 Mod（`mod/SpireCoop/`，v0.1.7）**：支持 2–4 人联机合作与「1 人 + AI 队友」房间、统一原生左侧概率 HUD（`只看 AI` / `AI + 我` / `全局` 三视图，支持**鼠标左键自由拖动、双击/右键复位**）、未连上本地服务时内建中英引导与一键复制下载链接按钮、首次启动自动导出词表（免 `.NET 9 SDK` / 免外部 `SpireHost`），以及基于 BaseLib 的 **4 人 Steam P2P 实时建议同步**（仅房主运行推理服务，订阅 Mod 的好友零配置、零 Python、零权重即可看到实时概率面板）。
 - **本机回环推理服务（`spire-coop-mod-server`）**：自动识别权重格式（`127.0.0.1:19042`），支持 `--device auto`（Windows 默认 DirectML，支持 CUDA 的独立环境优先使用 CUDA，Mac 默认 CPU）与**人类优先协作**（地图/共享事件等真人先投票并跟随、宝箱避免抢队友已选遗物）。
 
 > **免责声明**：《杀戮尖塔2》（*Slay the Spire 2*）版权归 Mega Crit Games 所有。本项目为独立研究与工程实现，**与游戏开发商无任何关联，亦未获得其背书**。本仓库**不包含任何游戏资产、游戏二进制/DLL、`catalog.json` 或任何训练权重**。
@@ -30,10 +30,16 @@
 
 | 安装方式 | Windows x64 | Mac Apple Silicon |
 |---|---|---|
-| 手动安装，含本机运行环境与两个模型 | [Full 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Mac-arm64.zip) |
-| 已订阅 [SpireCoop 工坊版](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)，安装本地房主助手 | [Workshop 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Mac-arm64.zip) |
+| 手动安装，含本机运行环境与两个模型 | [Full 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Full-Mac-arm64.zip) |
+| 已订阅 [SpireCoop 工坊版](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)，安装本地房主助手 | [Workshop 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Workshop-Mac-arm64.zip) |
 
-[GitHub 备用下载](https://github.com/Whale-Dolphin/spire-coop/releases/tag/v0.1.6)
+[GitHub 备用下载](https://github.com/Whale-Dolphin/spire-coop/releases/tag/v0.1.7)
+
+- **恐惧模式**：在「多人模式 → 主持游戏 → 恐惧模式」大厅点击「添加 AI 队友」，最多添加 3 名。普通模式保持原有操作。仍使用 WC580，胜率模型未针对恐惧模式校准。
+- **已订阅工坊又卡在启动中**：等 Steam 更新完成，退出游戏，解压新版 Workshop 包并双击安装。安装器会备份不匹配的旧词表，重进主菜单后自动重建。无需手动删除文件。诊断会检查词表顺序、文件配对和本机 AI 响应。
+- **卸载本机 AI**：退出游戏，等待后台 AI 退出，在安装目录或解压目录双击 `Uninstall-SpireCoop.bat`（Windows）或 `Uninstall-SpireCoop.command`（Mac），输入 Y 确认。移除本版运行环境、配套模型、启动入口和匹配的 Host 补丁。保留游戏 Mod、订阅、存档、设置、词表备份和社区数据。若要撤回已分享的对局，请先在 Mod 设置中撤回。
+- 安装位置为 Windows 的 `%LOCALAPPDATA%\SpireCoop` 或 Mac 的 `~/Library/Application Support/SpireCoop`。
+
 
 两种 ZIP 均包含对应系统的运行环境、WC580 策略和胜率模型。请先在 Steam 下载好 BaseLib 和所订阅的 Mod，退出游戏后安装。安装 AI 时无需再下载依赖或权重。工坊房主包要求已下载工坊本体，手动包也支持未订阅 SpireCoop 的玩家。
 

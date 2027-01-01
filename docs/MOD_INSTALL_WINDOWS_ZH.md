@@ -24,10 +24,10 @@
 
 | 安装方式 | Windows x64 | Mac Apple Silicon |
 |---|---|---|
-| 手动安装，含本机运行环境与两个模型 | [Full 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Full-Mac-arm64.zip) |
-| 已订阅 [SpireCoop 工坊版](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)，安装本地房主助手 | [Workshop 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.6/SpireCoop-Workshop-Mac-arm64.zip) |
+| 手动安装，含本机运行环境与两个模型 | [Full 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Full-Windows-x64.zip) | [Full 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Full-Mac-arm64.zip) |
+| 已订阅 [SpireCoop 工坊版](https://steamcommunity.com/sharedfiles/filedetails/?id=3862771885)，安装本地房主助手 | [Workshop 516 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Workshop-Windows-x64.zip) | [Workshop 469 MB](https://spirecoop.yf-cheng.com/downloads/v0.1.7/SpireCoop-Workshop-Mac-arm64.zip) |
 
-[GitHub 备用下载](https://github.com/Whale-Dolphin/spire-coop/releases/tag/v0.1.6)
+[GitHub 备用下载](https://github.com/Whale-Dolphin/spire-coop/releases/tag/v0.1.7)
 
 两种 ZIP 均包含对应系统的运行环境、WC580 策略和胜率模型。请先在 Steam 下载好 BaseLib 和所订阅的 Mod，退出游戏后安装。安装 AI 时无需再下载依赖或权重。工坊房主包要求已下载工坊本体，手动包也支持未订阅 SpireCoop 的玩家。
 
@@ -86,3 +86,11 @@ Windows 双击启动器后，在 `%LOCALAPPDATA%\SpireCoop\launcher.log` 搜索 
 - **配置文件位置**：
   - Windows：`%LOCALAPPDATA%\SpireCoop\SpireCoop.conf`（词表默认在 `%LOCALAPPDATA%\SpireCoop\vocab`）
   - macOS：`~/Library/Application Support/SpireCoop/SpireCoop.conf`
+
+
+## v0.1.7 安装、修复与卸载
+
+- **恐惧模式**：在「多人模式 → 主持游戏 → 恐惧模式」大厅点击「添加 AI 队友」，最多添加 3 名。普通模式保持原有操作。仍使用 WC580，胜率模型未针对恐惧模式校准。
+- **已订阅工坊又卡在启动中**：等 Steam 更新完成，退出游戏，解压新版 Workshop 包并双击安装。安装器会备份不匹配的旧词表，重进主菜单后自动重建。无需手动删除文件。诊断会检查词表顺序、文件配对和本机 AI 响应。
+- **卸载本机 AI**：退出游戏，等待后台 AI 退出，在安装目录或解压目录双击 `Uninstall-SpireCoop.bat`（Windows）或 `Uninstall-SpireCoop.command`（Mac），输入 Y 确认。移除本版运行环境、配套模型、启动入口和匹配的 Host 补丁。保留游戏 Mod、订阅、存档、设置、词表备份和社区数据。若要撤回已分享的对局，请先在 Mod 设置中撤回。
+- 安装位置为 Windows 的 `%LOCALAPPDATA%\SpireCoop` 或 Mac 的 `~/Library/Application Support/SpireCoop`。

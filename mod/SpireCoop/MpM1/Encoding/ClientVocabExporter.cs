@@ -51,7 +51,7 @@ internal static class ClientVocabExporter
                     || string.IsNullOrEmpty(existing.Sts2Sha256)
                     || ClientObsEncoder.IsSameGameBuild(existing.Sts2Sha256, liveSha);
                 bool seedOk = !File.Exists(seedPath) || IsCompatibleWithSeed(existing, seedPath);
-                if (buildOk && seedOk)
+                if (buildOk && seedOk && MatchesCatalog(existing, CanonicalJson.ParseFile(catalogPath)))
                 {
                     return true;
                 }
@@ -107,6 +107,9 @@ internal static class ClientVocabExporter
         }
     }
 
+    internal static bool MatchesCatalog(VocabSet vocab, object? raw) =>
+        raw is JObj catalog && catalog.GetValueOrDefault("vocab_hash") is long hash && hash == vocab.Hash;
+
     private static bool IsGameDataReady()
     {
         try
@@ -129,11 +132,13 @@ internal static class ClientVocabExporter
         {
             try
             {
-                return VocabSet.FromJson(CanonicalJson.ParseFile(seedPath));
+                VocabSet seed = VocabSet.FromJson(CanonicalJson.ParseFile(seedPath));
+                if (!seed.Categories.Any()) throw new InvalidDataException("Empty seed");
+                return seed;
             }
             catch (Exception ex)
             {
-                ModLog.Warn($"[VocabExport] Ignoring unreadable {SeedFileName}: {ex.Message}");
+                throw new InvalidDataException($"Unreadable {SeedFileName}. Restart the AI launcher to repair it.", ex);
             }
         }
         if (File.Exists(vocabPath))
@@ -155,6 +160,7 @@ internal static class ClientVocabExporter
         try
         {
             VocabSet seed = VocabSet.FromJson(CanonicalJson.ParseFile(seedPath));
+            if (!seed.Categories.Any()) return false;
             foreach (VocabSet.Category sc in seed.Categories)
             {
                 if (!existing.Has(sc.Name))
@@ -178,7 +184,7 @@ internal static class ClientVocabExporter
         }
         catch
         {
-            return true;
+            return false;
         }
     }
 

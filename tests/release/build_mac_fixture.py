@@ -41,7 +41,7 @@ with ZipFile(source) as old, ZipFile(target, "w", compression=ZIP_STORED) as new
     for path in (root / "src").rglob("*"):
         if path.is_file() and path.suffix in (".py", ".txt"):
             new.write(path, "app/" + path.relative_to(root).as_posix())
-    for name in ("bundle_setup.py","Diagnose-SpireCoop.command"):
+    for name in ("bundle_setup.py","Diagnose-SpireCoop.command","Uninstall-SpireCoop.command"):
         new.write(root / "scripts" / name, "app/" + name if name.endswith(".py") else name)
     new.writestr("app/manifest.json", json.dumps(config))
     new.writestr("install-mode.txt", "workshop" if "-Workshop-" in target.name else "full")

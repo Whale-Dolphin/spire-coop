@@ -3,7 +3,7 @@
   "name": "SpireCoop Host",
   "author": "Whale-Dolphin",
   "description": "Optional GitHub host add-on. Start the installed SpireCoop AI from the game via spirecoop://start.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "has_pck": false,
   "has_dll": true,
   "affects_gameplay": false,

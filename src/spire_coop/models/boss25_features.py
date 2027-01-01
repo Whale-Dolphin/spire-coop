@@ -113,7 +113,7 @@ class BossFeatures(nn.Module):
 
     def forward(self,batch,types,raw,rel,dest,x):
         features=self.features(batch,types,raw,rel,dest)
-        return (features@self.weight).to(x.dtype)
+        return (features @ self.weight).to(x.dtype)
 
 
 def attach_boss_features(net,tok,catalog):

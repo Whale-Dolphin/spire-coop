@@ -79,8 +79,25 @@ if workshop:
     sub.mkdir(parents=True)
     (sub / 'SpireCoop.json').write_text(json.dumps(dict(id='SpireCoop',version=info["version"])))
     (sub / 'SpireCoop.dll').write_bytes(b"steam managed")
+    # The game ran before the host bundle was installed. BuildFresh inserted
+    # THE_ENDING at 6, which must stay UNDERDOCKS for the trained policy.
+    vocab = root / "vocab"
+    vocab.mkdir(parents=True, exist_ok=True)
+    old_vocab = {"categories":{"act":{"entries":[
+        "<PAD>","<UNK>","DEPRECATED_ACT","GLORY","HIVE","OVERGROWTH","THE_ENDING","UNDERDOCKS"]}}}
+    (vocab/"vocab.json").write_text(json.dumps(old_vocab))
+    (vocab/"catalog.json").write_text('{"vocab_hash":475136166}')
+    (vocab/"fair-localization-eng.json").write_text("{}")
 install()
+vocab = root / "vocab"
+seed = json.loads((vocab/"vocab_seed.json").read_bytes())
+assert seed["categories"]["act"]["entries"][6] == "UNDERDOCKS"
 if workshop:
+    backup, = vocab.glob("backup-*")
+    assert sorted(f.name for f in backup.iterdir()) == ["catalog.json", "vocab.json"]
+    assert json.loads((backup/"vocab.json").read_bytes()) == old_vocab
+    assert (vocab/"fair-localization-eng.json").read_text() == "{}"
+    assert not (vocab/"vocab.json").exists() and not (vocab/"catalog.json").exists()
     assert (sub / 'SpireCoop.dll').read_bytes() == b"steam managed"
     assert not (game / 'mods/SpireCoop').exists()
     assert (game / "mods/SpireCoopHost/SpireCoopHost.dll").read_bytes() == (bundle / "app/host/SpireCoopHost.dll").read_bytes()
@@ -115,3 +132,24 @@ for _ in range(22):
 assert (root/"startup.txt").read_text() == "failed"
 assert (root/"launcher.log").read_text(encoding="utf-8").count("Waiting up to") == 1
 print("PASS",archive.name,"mode, checksums, dependency repair, diagnostics, waiting/lock and timeout")
+
+# Run the installed uninstaller even after the original ZIP has been moved.
+time.sleep(2)
+(root/"community-v1").mkdir(exist_ok=True)
+preserve = [root/"community-v1/withdrawal.test",root/"SpireCoop.conf",root/"models/user.pt"]
+for f in preserve:
+    f.write_bytes(b"keep")
+remove = ([env["COMSPEC"],"/d","/c","Uninstall-SpireCoop.bat"] if win else
+          [str(root/"Uninstall-SpireCoop.command")])
+subprocess.run(remove, cwd=root, env=env, input=b"n\n", check=True, timeout=60)
+assert python.exists()
+subprocess.run(remove, cwd=root, env=env, input=b"Y\n", check=True, timeout=120)
+assert all(f.read_bytes() == b"keep" for f in preserve)
+assert all(not (root/d).exists() for d in ("runtime","app","installed.json","models/"+info["sha256"]+".pt"))
+assert not (game/"mods/SpireCoopHost").exists()
+if workshop:
+    assert (sub/"SpireCoop.dll").read_bytes() == b"steam managed"
+    assert (vocab/"fair-localization-eng.json").read_text() == "{}"
+else:
+    assert (game/"mods/SpireCoop/SpireCoop.dll").exists()
+print("PASS", archive.name, "cancel, uninstall, Mod and personal file preservation")

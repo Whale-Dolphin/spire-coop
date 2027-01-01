@@ -68,6 +68,7 @@ echo "[SpireCoop] Latest release: v${VERSION}"
 
 if [[ -n "$BUNDLE_DIR" ]]; then
     [[ "$(uname -m)" == arm64 && "$(read_manifest platform)" == Mac-arm64 ]] || { echo "Use the Apple Silicon package on an arm64 Mac."; exit 1; }
+    if pgrep -x SlayTheSpire2 >/dev/null; then echo "Exit the game before installing."; exit 1; fi
     echo "[1/5] Checking Apple Silicon runtime..."
     archive="$BUNDLE_DIR/runtime-mac-arm64.tar.gz"
     expected="$(read_manifest runtime_sha256)"
@@ -89,7 +90,8 @@ if [[ -n "$BUNDLE_DIR" ]]; then
         exit 1
     fi
     rm -rf "$stage/previous"
-    cp "$BUNDLE_DIR/Diagnose-SpireCoop.command" "$APP_DATA/"
+    cp "$BUNDLE_DIR/Uninstall-SpireCoop.command" "$BUNDLE_DIR/Diagnose-SpireCoop.command" "$APP_DATA/"
+    chmod +x "$APP_DATA/Uninstall-SpireCoop.command"
     chmod +x "$APP_DATA/Diagnose-SpireCoop.command"
 else
 # 1. Layer 2: Portable Runtime (from GitHub Full Bundle if present, else download once)
@@ -275,7 +277,7 @@ import json, sys, time
 out, ver, py_exe, launcher, proto = sys.argv[1:6]
 data = {
     "schema": 1,
-    "version": ver or "0.1.6",
+    "version": ver or "0.1.7",
     "port": 19042,
     "device_hint": "auto",
     "protocol_registered": proto == "true",

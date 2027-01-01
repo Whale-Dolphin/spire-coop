@@ -270,10 +270,10 @@ def write_vocab_seed_from_checkpoint(model_path: Path, vocab_dir: Path) -> Path 
         "categories": cats,
     }
     payload = json.dumps(seed_obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
-    if not seed_path.is_file() or seed_path.read_text(encoding="utf-8") != payload:
-        tmp = seed_path.with_suffix(".tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        os.replace(tmp, seed_path)
+    if not seed_path.is_file() or seed_path.read_bytes() != payload.encode("utf-8"):
+        with tempfile.NamedTemporaryFile(dir=vocab_dir, delete=False) as tmp:
+            tmp.write(payload.encode("utf-8"))
+        os.replace(tmp.name, seed_path)
     return seed_path
 
 
@@ -286,41 +286,41 @@ def check_vocab_aligned_with_seed(vocab_dir: Path, seed_path: Path | None) -> tu
     try:
         vocab_obj = json.loads(vocab_path.read_text(encoding="utf-8"))
         catalog_obj = json.loads(catalog_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return False, f"unreadable ({exc})"
-
+    except (OSError, ValueError, RecursionError):
+        return False, "unreadable game tables"
+    if not isinstance(vocab_obj, dict) or not isinstance(catalog_obj, dict):
+        return False, "invalid game tables"
     vocab_cats = vocab_obj.get("categories")
-    if not isinstance(vocab_cats, dict):
+    if not isinstance(vocab_cats, dict) or not vocab_cats:
         return False, "vocab.json missing categories"
 
-    if seed_path is not None and seed_path.is_file():
+    if seed_path is not None:
         try:
             seed_obj = json.loads(seed_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            seed_obj = None
-        if isinstance(seed_obj, dict) and isinstance(seed_obj.get("categories"), dict):
-            for cat_name, sc in seed_obj["categories"].items():
-                seed_entries = sc.get("entries") if isinstance(sc, dict) else None
-                if not isinstance(seed_entries, list):
-                    continue
-                vc = vocab_cats.get(cat_name)
-                live_entries = vc.get("entries") if isinstance(vc, dict) else None
-                if not isinstance(live_entries, list) or len(live_entries) < len(seed_entries):
-                    return False, f"category '{cat_name}' missing or shorter than vocab_seed.json"
-                for idx, expected in enumerate(seed_entries):
-                    if live_entries[idx] != expected:
-                        return (
-                            False,
-                            f"category '{cat_name}' ID mismatch at index {idx} "
-                            f"(seed={expected!r} != vocab={live_entries[idx]!r})",
-                        )
+        except (OSError, ValueError, RecursionError):
+            return False, "missing or unreadable seed"
+        cats = seed_obj.get("categories") if isinstance(seed_obj, dict) else None
+        if not isinstance(cats, dict) or not cats:
+            return False, "invalid seed"
+        for name, sc in cats.items():
+            entries = sc.get("entries") if isinstance(sc, dict) else None
+            if not isinstance(entries, list) or not entries:
+                return False, "invalid seed category"
+            vc = vocab_cats.get(name)
+            live = vc.get("entries") if isinstance(vc, dict) else None
+            if not isinstance(live, list) or len(live) < len(entries):
+                return False, f"category '{name}' missing or shorter than vocab_seed.json"
+            for idx, expected in enumerate(entries):
+                if live[idx] != expected:
+                    return False, f"category '{name}' ID mismatch at index {idx}"
 
     cat_vhash = catalog_obj.get("vocab_hash")
-    if cat_vhash is not None:
-        raw_canonical = json.dumps(vocab_obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        live_vhash = int.from_bytes(hashlib.sha256(raw_canonical).digest()[:4], "little", signed=True)
-        if int(cat_vhash) != live_vhash:
-            return False, f"catalog.json vocab_hash ({cat_vhash}) != vocab.json hash ({live_vhash})"
+    if type(cat_vhash) is not int:
+        return False, "catalog.json missing valid vocab_hash"
+    raw = json.dumps(vocab_obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    live_vhash = int.from_bytes(hashlib.sha256(raw).digest()[:4], "little", signed=True)
+    if cat_vhash != live_vhash:
+        return False, f"catalog.json vocab_hash ({cat_vhash}) != vocab.json hash ({live_vhash})"
     return True, "ok"
 
 
@@ -364,11 +364,31 @@ def wait_for_aligned_vocab(
 
 
 def _is_port_listening(port: int, host: str = "127.0.0.1") -> bool:
+    """A listening socket alone is not evidence that our inference server is up."""
     try:
-        with socket.create_connection((host, int(port)), timeout=0.5):
-            return True
+        sock = socket.create_connection((host, int(port)), timeout=0.5)
     except OSError:
         return False
+    with sock:
+        import asyncio
+        from spire_coop.mod_bridge.protocol import WireMessageType as M, encode_message, read_envelope
+
+        async def ping():
+            reader, writer = await asyncio.open_connection(sock=sock)
+            try:
+                ts = int(time.time() * 1000)
+                writer.write(encode_message(M.PING, {"ts_ms": ts}))
+                await writer.drain()
+                reply = await read_envelope(reader)
+                return reply and reply.msg_type == M.PONG and reply.meta.get("ts_ms") == ts
+            finally:
+                writer.close()
+        try:
+            if asyncio.run(asyncio.wait_for(ping(), 3)):
+                return True
+        except Exception as exc:
+            raise RuntimeError(f"Port {port} in use, no AI response") from exc
+        raise RuntimeError(f"Port {port} in use, invalid AI response")
 
 
 def write_installed_marker(
@@ -394,7 +414,7 @@ def write_installed_marker(
         protocol_registered = bool(existing.get("protocol_registered", False))
     payload = {
         "schema": 1,
-        "version": version or str(existing.get("version") or "0.1.6"),
+        "version": version or str(existing.get("version") or "0.1.7"),
         "port": int(port),
         "device_hint": device_hint,
         "protocol_registered": bool(protocol_registered),
@@ -591,9 +611,15 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("Workshop Mod not found. Finish the Steam download and retry.")
         raw_argv.remove("--install-host")
 
-    if (args.auto_wake or args.background) and _is_port_listening(args.port):
-        print(f"[SpireCoop] Local AI server already listening on 127.0.0.1:{args.port}.", flush=True)
-        return 0
+    if args.auto_wake or args.background:
+        try:
+            if _is_port_listening(args.port):
+                print(f"[SpireCoop] Local AI server responded on 127.0.0.1:{args.port}.", flush=True)
+                return 0
+        except RuntimeError as exc:
+            _phase("failed")
+            print(f"[SpireCoop] {exc}. Close the conflicting program and retry.", flush=True)
+            return 1
     if args.background:
         if sys.platform not in ("win32", "darwin"):
             parser.error("--background requires Windows or macOS")
@@ -657,7 +683,7 @@ def _run_service(args, manifest, local_manifest):
         os.environ["SPIRECOOP_APP_VERSION"] = app_ver
 
     try:
-        write_installed_marker(version=app_ver or "0.1.6", port=args.port, device_hint=args.device)
+        write_installed_marker(version=app_ver or "0.1.7", port=args.port, device_hint=args.device)
     except Exception:
         pass
 
@@ -706,6 +732,8 @@ def _run_service(args, manifest, local_manifest):
     vocab_dir = args.vocab_dir.expanduser()
     vocab_dir.mkdir(parents=True, exist_ok=True)
     seed_path = write_vocab_seed_from_checkpoint(model, vocab_dir)
+    if seed_path is None and manifest.get("runtime_sha256"):
+        usage_error("Could not prepare the bundled model vocabulary. Run the offline installer again.")
 
     # 3. Auto-extract fair-localization-eng.json from the user's installed SlayTheSpire2.pck
     from spire_coop.mod_bridge.pck_localization import ensure_fair_localization

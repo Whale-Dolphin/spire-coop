@@ -11,7 +11,10 @@ import tempfile
 
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP / "src"))
-from spirecoop_launcher import app_data_root, verify
+from spirecoop_launcher import (
+    app_data_root, verify, check_vocab_aligned_with_seed, write_vocab_seed_from_checkpoint,
+    _is_port_listening,
+)
 from spire_coop.mod_bridge.mod_installer import (
     ensure_mod_installed_or_updated, inspect_mod_install, install_host_addon,
     _find_manifest_in_dir,
@@ -35,6 +38,35 @@ def check_game(game_dir, mode):
     if not state.baselib_present:
         raise RuntimeError("BaseLib not found. Subscribe to BaseLib in Steam, finish downloading it and retry.")
     return state
+
+
+def prepare_game_tables(root, actor):
+    """Upgrade a subscription-first install. Only move generated tables, never player data."""
+    vocab = root / "vocab"
+    if vocab.is_symlink() or vocab.is_junction():
+        raise RuntimeError("Unexpected linked vocabulary directory")
+    tables = [vocab / name for name in ("vocab.json", "catalog.json")]
+    for path in [*tables, vocab / "vocab_seed.json"]:
+        if path.is_symlink() or path.is_junction() or (path.exists() and not path.is_file()):
+            raise RuntimeError("Invalid game table path")
+    seed = write_vocab_seed_from_checkpoint(actor, vocab)
+    if seed is None:
+        raise RuntimeError("Could not read the model vocabulary. Extract the official ZIP again.")
+    existing = [f for f in tables if f.is_file()]
+    if not existing or check_vocab_aligned_with_seed(vocab, seed)[0]:
+        return
+    backup = Path(tempfile.mkdtemp(prefix="backup-", dir=vocab))
+    moved = []
+    try:
+        for f in existing:
+            f.rename(backup / f.name)
+            moved.append(f)
+    except OSError:
+        for f in moved:
+            if not f.exists():
+                (backup / f.name).rename(f)
+        raise
+    print(f"Old game tables backed up in {backup}. The main menu will regenerate them.")
 
 
 def install(root, game_dir):
@@ -63,6 +95,7 @@ def install(root, game_dir):
         shutil.copyfile(actor, staged_actor)
         verify(staged_actor, manifest["sha256"])
         verify(stage / "critic.pt", manifest["critic_sha256"])
+        prepare_game_tables(root, staged_actor)
         print("[5/5] Installing the host add-on or local Mod...", flush=True)
         if state.spirecoop_workshop:
             if not install_host_addon(stage, manifest, state.game_root):
@@ -84,6 +117,12 @@ def install(root, game_dir):
             if old.exists():
                 os.replace(old, app)
             raise
+    receipt = root / "host-install.json"
+    if state.spirecoop_workshop:
+        receipt.write_text(json.dumps({"mods_dir": str(state.mods_dir.resolve())}), encoding="utf-8")
+    size = sum(f.stat().st_size for folder in (root / "runtime", app, models)
+               for f in folder.rglob("*") if not f.is_symlink() and f.is_file())
+    print(f"AI installed in {root} ({size / 2**20:.0f} MiB). Run Uninstall-SpireCoop there to remove it.")
     print("Restart the game. Enable BaseLib and SpireCoop" +
           (" and SpireCoop Host." if state.spirecoop_workshop else "."), flush=True)
 
@@ -113,21 +152,21 @@ def diagnose(root, game_dir):
         data = json.loads((root / "installed.json").read_text(encoding="utf-8-sig"))
         return f"{data['version']} protocol={data.get('protocol_registered')}"
     def connection():
-        from spire_coop.mod_bridge.protocol import WireMessageType as M, encode_message, read_envelope
-        import asyncio
-        async def ping():
-            reader, writer = await asyncio.open_connection("127.0.0.1", 19042)
-            try:
-                writer.write(encode_message(M.PING, {"ts_ms": 1}))
-                await writer.drain()
-                reply = await read_envelope(reader)
-                return "PONG" if reply and reply.msg_type == M.PONG else "unexpected response"
-            finally:
-                writer.close()
         try:
-            return asyncio.run(asyncio.wait_for(ping(), 2))
-        except OSError:
-            return "offline (start AI in game)"
+            return "PONG" if _is_port_listening(19042) else "offline (start AI in game)"
+        except RuntimeError:
+            return "port in use, no valid AI reply"
+    def tables():
+        folder = root / "vocab"
+        seed = folder / "vocab_seed.json"
+        if not seed.is_file():
+            return "missing seed (start AI or run installer)"
+        ok, reason = check_vocab_aligned_with_seed(folder, seed)
+        if ok:
+            return "ready"
+        if reason == "missing":
+            return "open game at main menu"
+        return "FAILED (ID mismatch)" if "ID mismatch" in reason else "FAILED (inconsistent tables or seed)"
     check("Install", metadata)
     check("Runtime", runtime)
     check("Game files", game)
@@ -137,7 +176,7 @@ def diagnose(root, game_dir):
         check("Critic", lambda: verify(root / "app" / "critic.pt", info["critic_sha256"]))
     except (OSError, ValueError):
         rows.append("App manifest missing or damaged")
-    check("Game tables", lambda: "ready" if all((root / "vocab" / f).exists() for f in ("vocab.json","catalog.json")) else "open game at main menu")
+    check("Game tables", tables)
     check("AI service", connection)
     text = "\n".join(rows) + "\n"
     print(text)

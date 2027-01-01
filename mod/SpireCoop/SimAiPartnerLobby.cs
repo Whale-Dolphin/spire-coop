@@ -138,13 +138,13 @@ internal static class SimAiPartnerLobby
     }
 
     /// <summary>The host's service of the container's lobby, when the tiles
-    /// belong there: a Standard lobby this game hosts. Not a Custom one: up
+    /// belong there: a Standard or Dread lobby this game hosts. Not a Custom one: up
     /// to v0.111.0 that is its own GameMode, since v0.113.0 it is Standard
     /// with <c>IsCustom</c> set (read by name: older builds lack it).</summary>
     private static NetHostGameService? HostedLobby(NRemoteLobbyPlayerContainer container, out StartRunLobby? lobby)
     {
         lobby = LobbyField?.GetValue(container) as StartRunLobby;
-        if (!SimAiPartnerMenu.Enabled || lobby == null || lobby.GameMode != GameMode.Standard
+        if (!SimAiPartnerMenu.Enabled || lobby == null || lobby.GameMode is not (GameMode.Standard or GameMode.Dread)
             || IsCustomProperty?.GetValue(lobby) is true
             || lobby.NetService is not NetHostGameService host || host.Type != NetGameType.Host || !host.IsConnected)
         {

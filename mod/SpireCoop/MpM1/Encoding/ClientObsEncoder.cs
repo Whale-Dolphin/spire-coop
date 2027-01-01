@@ -72,6 +72,8 @@ internal sealed class ClientObsEncoder
 
         VocabSet vocab = VocabSet.FromJson(CanonicalJson.ParseFile(vocabPath));
         object? catalogObj = CanonicalJson.ParseFile(catalogPath);
+        if (!ClientVocabExporter.MatchesCatalog(vocab, catalogObj))
+            throw new InvalidDataException("catalog.json does not match vocab.json. Waiting for re-export.");
         int catalogHash = CanonicalJson.Hash(catalogObj);
 
         string liveSha = ComputeLiveSts2Sha256();

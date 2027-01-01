@@ -74,7 +74,7 @@ def test_release(tmp_path):
         check=True,
         env=dict(os.environ, PYTHON=sys.executable),
     )
-    with zipfile.ZipFile(out / "SpireCoop-v0.1.6.zip") as package:
+    with zipfile.ZipFile(out / "SpireCoop-v0.1.7.zip") as package:
         assert not any(p.endswith(".pt") for p in package.namelist())
     with zipfile.ZipFile(out / "SpireCoop-Launcher.zip") as lpkg:
         names = set(lpkg.namelist())
@@ -488,7 +488,7 @@ def test_auto_wake_keeps_initial_grace_and_shortens_idle_after_handshake():
 @pytest.mark.parametrize("args,expected", [(["--auto-wake"], False), ([], False), (["--check-updates"], True)])
 def test_bundled_start_needs_no_remote_manifest(tmp_path, monkeypatch, args, expected):
     manifest = tmp_path / "manifest.json"
-    manifest.write_text('{"version":"0.1.6","runtime_sha256":"verified"}')
+    manifest.write_text('{"version":"0.1.7","runtime_sha256":"verified"}')
     probe = Mock(return_value=None)
     monkeypatch.setattr(launcher, "app_data_root", lambda: tmp_path)
     monkeypatch.setattr(launcher, "_is_port_listening", lambda *a: False)

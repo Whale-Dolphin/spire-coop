@@ -68,7 +68,7 @@ function Write-InstalledMarker([string]$Version, [string]$PythonPath, [string]$D
     $markerPath = Join-Path $Root "installed.json"
     $obj = [ordered]@{
         schema = 1
-        version = if ($Version) { $Version } else { "0.1.6" }
+        version = if ($Version) { $Version } else { "0.1.7" }
         port = 19042
         device_hint = $DeviceHint
         protocol_registered = $ProtocolOk

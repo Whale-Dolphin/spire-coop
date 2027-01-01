@@ -4,6 +4,7 @@ $env:PYTHONNOUSERSITE = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 $env:PYTHONHOME = ""
 $env:PYTHONPATH = ""
+if (Get-Process -Name SlayTheSpire2 -ErrorAction SilentlyContinue) { throw "Exit the game before installing." }
 $Archive = Join-Path $BundleDir "runtime-win-x64.tar.gz"
 $InstallMode = Join-Path $BundleDir "install-mode.txt"
 if ((Test-Path -LiteralPath $InstallMode) -and ([IO.File]::ReadAllText($InstallMode).Trim() -notin "workshop","full")) {
@@ -55,7 +56,7 @@ if (Test-Path -LiteralPath $Old) {
         Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-foreach ($name in @("Start-SpireCoop.bat", "Diagnose-SpireCoop.bat")) {
+foreach ($name in @("Start-SpireCoop.bat", "Diagnose-SpireCoop.bat", "Uninstall-SpireCoop.bat", "uninstall_win.ps1")) {
     Copy-Item -LiteralPath (Join-Path $BundleDir $name) -Destination (Join-Path $Root $name) -Force
 }
 $StartBat = Join-Path $Root "Start-SpireCoop.bat"

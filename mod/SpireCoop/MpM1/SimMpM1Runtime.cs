@@ -64,8 +64,9 @@ internal static class SimMpM1Runtime
     private static DateTime _lastInstalledCheckUtc = DateTime.MinValue;
     private static bool _cachedLauncherInstalled;
     private static DateTime _lastAutoWakeUtc = DateTime.MinValue;
-    private static long _lastSeedLength = -1;
-    private static DateTime _lastSeedWriteUtc = DateTime.MinValue;
+    private readonly record struct TableStamp(long Length, DateTime WriteUtc);
+    private readonly record struct ExportStamp(string Dir, TableStamp Seed, TableStamp Vocab, TableStamp Catalog);
+    private static ExportStamp? _loadedTables;
     private static string? _lastLoggedConnectError;
 
     public static bool Enabled => SimConfig.Instance.MpM1Enabled;
@@ -275,7 +276,7 @@ internal static class SimMpM1Runtime
             else if (!SimMp.IsMultiplayer || !IsConnected)
             {
                 _lastVocabRetryUtc = DateTime.UtcNow;
-                TryReloadIfSeedChanged();
+                TryReloadIfTablesChanged();
             }
         }
 
@@ -327,7 +328,7 @@ internal static class SimMpM1Runtime
     public static bool TriggerPartnerGo() => _controller?.TriggerPartnerGo() ?? false;
 
     public const string ReleasesUrl = "https://github.com/Whale-Dolphin/spire-coop/releases";
-    private const string InstallerRoot = "https://spirecoop.yf-cheng.com/downloads/v0.1.6/";
+    private const string InstallerRoot = "https://spirecoop.yf-cheng.com/downloads/v0.1.7/";
     private static string HostPlatform => Godot.OS.GetName() switch
     {
         "Windows" => "Windows",
@@ -339,7 +340,7 @@ internal static class SimMpM1Runtime
     {
         "Windows" => InstallerRoot + "SpireCoop-Workshop-Windows-x64.zip",
         "Mac" => InstallerRoot + "SpireCoop-Workshop-Mac-arm64.zip",
-        _ => ReleasesUrl + "/tag/v0.1.6"
+        _ => ReleasesUrl + "/tag/v0.1.7"
     };
     public static string DownloadLabel => HostPlatform.Length == 0
         ? (L10n.IsZh ? "复制发布页链接" : "Copy release link")
@@ -359,7 +360,7 @@ internal static class SimMpM1Runtime
 
     // The Steam overlay can prompt for an empty filename on ZIP links.
     // Only write to the clipboard in response to an explicit button press.
-    public static string BackupInstallerUrl => WorkshopInstallerUrl.Replace(InstallerRoot, ReleasesUrl + "/download/v0.1.6/");
+    public static string BackupInstallerUrl => WorkshopInstallerUrl.Replace(InstallerRoot, ReleasesUrl + "/download/v0.1.7/");
     public static bool TryCopyInstallerLink(bool backup = false)
     {
         try
@@ -445,13 +446,11 @@ internal static class SimMpM1Runtime
         {
             return;
         }
-        if (_encoder == null)
+        if (DateTime.UtcNow - _lastVocabRetryUtc >= ReconnectInterval)
         {
-            TryLoadEncoder();
-        }
-        else
-        {
-            TryReloadIfSeedChanged();
+            _lastVocabRetryUtc = DateTime.UtcNow;
+            if (_encoder == null) TryLoadEncoder();
+            else TryReloadIfTablesChanged();
         }
         if (_encoder != null)
         {
@@ -553,7 +552,8 @@ internal static class SimMpM1Runtime
         }
         string appDataVocab = Path.Combine(SimAdvisorPaths.AppDataDir(), "vocab");
         string modVocab = Path.Combine(_modDir, "vocab");
-        if (Directory.Exists(appDataVocab) && File.Exists(Path.Combine(appDataVocab, "vocab.json")))
+        if (File.Exists(Path.Combine(appDataVocab, ClientVocabExporter.SeedFileName))
+            || File.Exists(Path.Combine(appDataVocab, "vocab.json")))
         {
             return appDataVocab;
         }
@@ -564,24 +564,43 @@ internal static class SimMpM1Runtime
         return appDataVocab;
     }
 
+    private static ExportStamp ReadExportStamp(string dir)
+    {
+        TableStamp Stamp(string name)
+        {
+            var info = new FileInfo(Path.Combine(dir, name));
+            return info.Exists ? new TableStamp(info.Length, info.LastWriteTimeUtc) : default;
+        }
+        return new ExportStamp(dir, Stamp(ClientVocabExporter.SeedFileName), Stamp("vocab.json"), Stamp("catalog.json"));
+    }
+
     private static void TryLoadEncoder()
     {
-        string vocabDir = ResolveVocabDir();
-        ClientVocabExporter.EnsureExported(vocabDir, out string? exportNote);
-        if (!Directory.Exists(vocabDir) || !File.Exists(Path.Combine(vocabDir, "vocab.json")))
-        {
-            LoadError = exportNote
-                ?? $"M1 vocab.json missing (set mp_m1_vocab_dir in SpireCoop.conf; checked '{vocabDir}')";
-            ModLog.Warn(LoadError);
-            return;
-        }
+        _encoder = null;
+        _loadedTables = null;
         try
         {
+            string vocabDir = ResolveVocabDir();
+            var before = ReadExportStamp(vocabDir);
+            // ModelDb can still be starting while a stale, unseeded export exists on disk.
+            // Never attach it or acknowledge a new seed until the export has succeeded.
+            if (!ClientVocabExporter.EnsureExported(vocabDir, out string? note))
+            {
+                if (note != null && note != LoadError) ModLog.Warn(note);
+                LoadError = note;
+                return;
+            }
+            var current = ReadExportStamp(vocabDir);
             ClientObsEncoder encoder = ClientObsEncoder.Load(vocabDir, _stateProvider!, _settings.ResetFlags);
-            _encoder = encoder;
+            if (before.Seed != current.Seed || current != ReadExportStamp(vocabDir))
+            {
+                LoadError = "Game tables changed during load. Retrying.";
+                return;
+            }
             _controller!.AttachEncoder(encoder);
+            _encoder = encoder;
+            _loadedTables = current;
             LoadError = null;
-            RecordSeedStamp(vocabDir);
             ModLog.Info($"Loaded ObsEncoder vocab_hash={encoder.VocabHash} catalog_hash={encoder.CatalogHash} sts2_sha256={encoder.LiveSts2Sha256}");
         }
         catch (Exception ex)
@@ -591,63 +610,21 @@ internal static class SimMpM1Runtime
         }
     }
 
-    private static void RecordSeedStamp(string vocabDir)
+    private static void TryReloadIfTablesChanged()
     {
         try
         {
-            string seedPath = Path.Combine(vocabDir, ClientVocabExporter.SeedFileName);
-            if (File.Exists(seedPath))
-            {
-                var info = new FileInfo(seedPath);
-                _lastSeedLength = info.Length;
-                _lastSeedWriteUtc = info.LastWriteTimeUtc;
-            }
-            else
-            {
-                _lastSeedLength = -1;
-                _lastSeedWriteUtc = DateTime.MinValue;
-            }
-        }
-        catch
-        {
-        }
-    }
-
-    private static void TryReloadIfSeedChanged()
-    {
-        if (_encoder == null)
-        {
-            return;
-        }
-        try
-        {
-            string vocabDir = ResolveVocabDir();
-            string seedPath = Path.Combine(vocabDir, ClientVocabExporter.SeedFileName);
-            if (!File.Exists(seedPath))
-            {
-                return;
-            }
-            var info = new FileInfo(seedPath);
-            if (info.Length == _lastSeedLength && info.LastWriteTimeUtc == _lastSeedWriteUtc)
-            {
-                return;
-            }
-            _lastSeedLength = info.Length;
-            _lastSeedWriteUtc = info.LastWriteTimeUtc;
-            if (ClientVocabExporter.IsCompatibleWithSeed(_encoder.Vocab, seedPath))
-            {
-                return;
-            }
-            ModLog.Info($"[VocabExport] Detected new/updated {ClientVocabExporter.SeedFileName}; re-exporting aligned vocab.json and reloading ObsEncoder.");
+            if (_loadedTables == ReadExportStamp(ResolveVocabDir())) return;
+            ModLog.Info("[VocabExport] Game tables or seed changed. Revalidating before reconnect.");
             TryLoadEncoder();
             if (_encoder != null && SimMp.IsMultiplayer)
-            {
                 TriggerReconnectIfNeeded(force: true);
-            }
         }
         catch (Exception ex)
         {
-            ModLog.Warn($"[VocabExport] Failed to check {ClientVocabExporter.SeedFileName}: {ex.Message}");
+            _encoder = null;
+            _loadedTables = null;
+            ModLog.Warn($"[VocabExport] Failed to check game tables: {ex.Message}");
         }
     }
 
