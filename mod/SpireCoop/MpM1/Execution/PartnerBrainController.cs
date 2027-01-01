@@ -324,7 +324,12 @@ internal sealed class PartnerBrainController
             Player seatPlayer = run.Players[seat];
             if (!inCombat)
             {
-                RefollowHumanMapVote(seat, peer, run);
+                if (RefollowHumanMapVote(seat, peer, run))
+                {
+                    // This seat already follows a human vote, or the follow vote is in flight.
+                    // Do not let the policy's independent travel action replace it this tick.
+                    continue;
+                }
             }
             if (inCombat)
             {
@@ -932,24 +937,30 @@ internal sealed class PartnerBrainController
     }
 
     /// <summary>
-    /// After this AI already voted on the map, keep following the humans: if the human vote
-    /// leader (most human votes; ties keep the AI's current node, else the lowest human seat's
-    /// node) differs from the AI's vote, re-vote for it. The game accepts vote changes until
-    /// every player has voted.
+    /// Keep an AI partner's map vote with the humans. If this AI has not voted yet, cast its
+    /// first vote for the human leader; otherwise change its vote when the leader differs.
+    /// The human leader is the node with most human votes. Ties keep the AI's current node,
+    /// otherwise the lowest human seat's node. Returns true while this seat's map vote follows
+    /// the human choice, so the policy cannot replace it in the same tick.
     /// </summary>
-    private void RefollowHumanMapVote(int seat, IVirtualPartnerPeer peer, RunState run)
+    private bool RefollowHumanMapVote(int seat, IVirtualPartnerPeer peer, RunState run)
     {
         int n = run.Players.Count;
-        if (n <= 1 || _settings.HumanFirstWaitSeconds <= 0)
+        if (n <= 1 || (uint)seat >= (uint)n || _settings.HumanFirstWaitSeconds <= 0)
         {
-            return;
+            return false;
         }
         MapSelectionSynchronizer mapSync = RunManager.Instance.MapSelectionSynchronizer;
         int gen = mapSync.MapGenerationCount;
-        if (mapSync.GetVote(run.Players[seat]) is not MapVote mine || mine.mapGenerationCount != gen)
+        // After loading a multiplayer run or completing a shared treasure, the run's player
+        // roster can be ready one tick before MapSelectionSynchronizer has rebuilt its vote
+        // slots. GetVote indexes that internal list by player slot and can throw during this
+        // short transition. Skip the whole follow pass and retry on the next main-thread tick.
+        if (!TryGetMapVote(mapSync, run.Players[seat], out MapVote? currentVote))
         {
-            return;
+            return false;
         }
+        MapVote? mine = currentVote is MapVote current && current.mapGenerationCount == gen ? current : null;
         var counts = new Dictionary<MapCoord, int>();
         var firstSeat = new Dictionary<MapCoord, int>();
         for (int s = 0; s < n; s++)
@@ -958,7 +969,12 @@ internal sealed class PartnerBrainController
             {
                 continue;
             }
-            if (mapSync.GetVote(run.Players[s]) is MapVote hv && hv.mapGenerationCount == gen)
+            if (!TryGetMapVote(mapSync, run.Players[s], out MapVote? humanVote))
+            {
+                // Do not calculate a leader from a partial vote list while it is rebuilding.
+                return false;
+            }
+            if (humanVote is MapVote hv && hv.mapGenerationCount == gen)
             {
                 counts[hv.coord] = counts.TryGetValue(hv.coord, out int c) ? c + 1 : 1;
                 if (!firstSeat.ContainsKey(hv.coord))
@@ -969,19 +985,53 @@ internal sealed class PartnerBrainController
         }
         if (counts.Count == 0)
         {
-            return;
+            return false;
         }
         int top = counts.Values.Max();
-        if (counts.TryGetValue(mine.coord, out int mineCount) && mineCount == top)
+        if (mine is MapVote currentMine && counts.TryGetValue(currentMine.coord, out int mineCount) && mineCount == top)
         {
-            return;
+            return true;
         }
         MapCoord target = counts.Where(kv => kv.Value == top).OrderBy(kv => firstSeat[kv.Key]).First().Key;
         MapCoord cur = run.CurrentMapPoint?.coord ?? new MapCoord { row = -1, col = -1 };
         var vote = new MapVote { coord = target, mapGenerationCount = gen };
-        if (_dispatcher.SendMapVoteChange(peer, run.CurrentActIndex, gen, cur.row, cur.col, vote))
+        if (mine == null)
         {
-            ModLog.Info($"[PartnerBrainController] {peer.Label} (seat {seat}) re-follows human map vote: ({mine.coord.row},{mine.coord.col}) -> ({target.row},{target.col}).");
+            // After a shared treasure, the map vote list can be empty even though the human
+            // has already selected the next room. Send the AI's first vote directly to that
+            // node. If a policy vote is already queued but not reflected by GetVote yet,
+            // SendMapVote will be de-duplicated and SendMapVoteChange will correct it.
+            bool sent = _dispatcher.SendMapVote(peer, run.CurrentActIndex, gen, cur.row, cur.col, vote);
+            if (!sent)
+            {
+                _dispatcher.SendMapVoteChange(peer, run.CurrentActIndex, gen, cur.row, cur.col, vote);
+            }
+            ModLog.Info($"[PartnerBrainController] {peer.Label} (seat {seat}) follows human map vote with first vote: ({target.row},{target.col}).");
+            return true;
+        }
+
+        MapVote existingVote = mine.Value;
+        bool changed = _dispatcher.SendMapVoteChange(peer, run.CurrentActIndex, gen, cur.row, cur.col, vote);
+        if (changed)
+        {
+            ModLog.Info($"[PartnerBrainController] {peer.Label} (seat {seat}) re-follows human map vote: ({existingVote.coord.row},{existingVote.coord.col}) -> ({target.row},{target.col}).");
+        }
+        // A false result means this exact follow target was already sent and is still in
+        // flight. Keep the AI policy from sending a competing map vote in the meantime.
+        return true;
+    }
+
+    private static bool TryGetMapVote(MapSelectionSynchronizer mapSync, Player player, out MapVote? vote)
+    {
+        try
+        {
+            vote = mapSync.GetVote(player);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            vote = null;
+            return false;
         }
     }
 
