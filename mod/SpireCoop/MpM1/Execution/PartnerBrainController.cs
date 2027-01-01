@@ -940,13 +940,18 @@ internal sealed class PartnerBrainController
     private void RefollowHumanMapVote(int seat, IVirtualPartnerPeer peer, RunState run)
     {
         int n = run.Players.Count;
-        if (n <= 1 || _settings.HumanFirstWaitSeconds <= 0)
+        if (n <= 1 || (uint)seat >= (uint)n || _settings.HumanFirstWaitSeconds <= 0)
         {
             return;
         }
         MapSelectionSynchronizer mapSync = RunManager.Instance.MapSelectionSynchronizer;
         int gen = mapSync.MapGenerationCount;
-        if (mapSync.GetVote(run.Players[seat]) is not MapVote mine || mine.mapGenerationCount != gen)
+        // After loading a multiplayer run or completing a shared treasure, the run's player
+        // roster can be ready one tick before MapSelectionSynchronizer has rebuilt its vote
+        // slots. GetVote indexes that internal list by player slot and can throw during this
+        // short transition. Skip the whole follow pass and retry on the next main-thread tick.
+        if (!TryGetMapVote(mapSync, run.Players[seat], out MapVote? currentVote) ||
+            currentVote is not MapVote mine || mine.mapGenerationCount != gen)
         {
             return;
         }
@@ -958,7 +963,12 @@ internal sealed class PartnerBrainController
             {
                 continue;
             }
-            if (mapSync.GetVote(run.Players[s]) is MapVote hv && hv.mapGenerationCount == gen)
+            if (!TryGetMapVote(mapSync, run.Players[s], out MapVote? humanVote))
+            {
+                // Do not calculate a leader from a partial vote list while it is rebuilding.
+                return;
+            }
+            if (humanVote is MapVote hv && hv.mapGenerationCount == gen)
             {
                 counts[hv.coord] = counts.TryGetValue(hv.coord, out int c) ? c + 1 : 1;
                 if (!firstSeat.ContainsKey(hv.coord))
@@ -982,6 +992,20 @@ internal sealed class PartnerBrainController
         if (_dispatcher.SendMapVoteChange(peer, run.CurrentActIndex, gen, cur.row, cur.col, vote))
         {
             ModLog.Info($"[PartnerBrainController] {peer.Label} (seat {seat}) re-follows human map vote: ({mine.coord.row},{mine.coord.col}) -> ({target.row},{target.col}).");
+        }
+    }
+
+    private static bool TryGetMapVote(MapSelectionSynchronizer mapSync, Player player, out MapVote? vote)
+    {
+        try
+        {
+            vote = mapSync.GetVote(player);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            vote = null;
+            return false;
         }
     }
 
